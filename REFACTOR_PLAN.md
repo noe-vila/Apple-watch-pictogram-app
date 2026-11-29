@@ -51,7 +51,63 @@ Regla común: los 59 tests sin tocar (salvo la Fase 4) y compilando `WatchTFM` y
 
 ---
 
-## 3. Fase B — Bugs detectados (NO incluidos en el refactor; decides tú)
+## 3. Fase B — Bugs: estado
+
+Todos los bugs están arreglados en la rama `bugfix-refactor-plan-bugs`, que sale de `develop` y tiene un PR abierto sin mergear. Los tests de caracterización que fijaban un bug ahora comprueban el comportamiento corregido, y ninguno lleva ya `KnownBug` en el nombre. El detalle original de los bugs 1–17 sigue más abajo, sin cambios.
+
+| # | Bug | Commit | Cómo se arregló |
+|---|---|---|---|
+| 1 | `faceIDProfileLogin` guarda `isLoggedIn` en `isProfileLoggedIn` | `b675a24` | Guarda `isProfileLoggedIn`. |
+| 2 | Solapamiento inclusivo; intervalos invertidos aceptados | `ff04485` | Solapamiento estricto sobre la hora del día; `addTask` devuelve `AddTaskResult` (`.overlaps`, `.invalidTimeRange`). |
+| 3 | `taskTodayDone` no se persiste; clave `avgColor`; identidad por `==` | `ff04485` | `PictoTask` es `Identifiable` y codifica todas sus propiedades; las búsquedas van por `id`. |
+| 4 | `@Published` mutado desde hilos de fondo; `isLoading` sin publicar | `ff04485`, `b675a24`, `ba95d28` | ViewModels `@MainActor` con `async`/`await`; `isLoading` publicado. |
+| 5 | `isLoading` se queda en `true`; `isInToday` opcional | `ff04485` | `defer` + contador de generación (solo la carga más reciente publica); `Bool` no opcional. |
+| 6 | `removeTask(index:)` con índice obsoleto | `ff04485` | `removeTask(_:)` borra por `id` y espera el PUT pendiente de esa tarea. |
+| 7 | Contraseña en claro en `UserDefaults`; se mantiene tras el logout; `profileLogin` callado | `b675a24` | Verificador PBKDF2-SHA256 en el Keychain (`ThisDeviceOnly`), migrado desde `UserDefaults` y borrado al cerrar sesión; sin verificador se reautentica con Firebase. |
+| 8 | Property wrappers incorrectos | `b675a24`, `ba95d28`, `6cfe503`, `6aef71c` | `@ObservedObject` para los view models inyectados; el reloj usa la tarea del view model; progreso derivado con `TimelineView`. |
+| 9 | Carrusel del reloj vacío o con índice −1; `id: \.self` | `6cfe503` | Estado vacío "No hay tareas", identidad por `id`, índice recalculado (`TaskListIndex`). |
+| 10 | Hoja dentro de `ForEach`; dos alertas a la vez; doble `toggle`; `onDisappear` del perfil | `b675a24`, `6cfe503`, `6aef71c` | Una sola alerta, registro sin doble `toggle`, fuera el `onDisappear`, `.sheet(item:)` en Perfil. |
+| 11 | El reloj no carga tras el login; Buscar no conecta con Añadir; mensaje de prueba | `ff04485`, `ba95d28`, `028b149` | Carga con `.task(id: isLoggedIn)`; el pictograma de Buscar abre Añadir ya elegido; señal `tasksChanged` entre apps. |
+| 12 | `dominantColor` con NaN; barra blanca en modo oscuro; lógica de "tarea actual" | `ff04485`, `6cfe503` | Intervalo `[inicio, fin)` sin el +1 s y con reloj inyectable; apariencia configurada una vez con colores del sistema; `dominantColor` seguro. |
+| 13 | Botón de ayuda sin acción; `StatisticsView` de prueba | `6aef71c` | `HelpView` en el reloj, que registra cada consulta; estadísticas reales con Swift Charts. |
+| 14 | Doble delegado de `WCSession` | `028b149`, `34f600a` | `WatchConnectivityManager` es el único delegado y se activa al arrancar; `AppDelegate` eliminado. |
+| 15 | Las tareas nuevas usan un id local que no existe en Firebase | `ff04485` | `save` hace `PUT /taskItems/{id}`: el id local es la clave. |
+| 16 | Búsqueda con `/` o `?` mal codificada | `ba95d28` | Codificación para el path, sin `/?#`. |
+| 17 | `fetchTasks` ignora el código HTTP; `null` falla | `ff04485` | Todas las peticiones exigen 2xx; `null` es una lista vacía. |
+| 18 | Fallos de red silenciosos al añadir, borrar o marcar tareas | `ff04485` | Alerta con el error y deshacer del alta optimista. |
+| 19 | Las tareas del usuario anterior se quedan en memoria tras el logout | `ff04485` | `reset()` al cambiar la sesión; las cargas canceladas se descartan. |
+| 20 | Ajustes muestra el check aunque falle el cambio de contraseña | `b675a24` | Check solo si se confirma; los errores salen en una alerta. |
+| 21 | `isAuthenticationSuccessful` sin uso; spinner fijo de 1 s | `b675a24` | Estado eliminado; el spinner dura lo que la petición y el botón se desactiva. |
+| 22 | Alertas de Restaurar contraseña y del login sobre el mismo error | `b675a24` | La hoja tiene su propia alerta. |
+| 23 | Con Face ID activado y sin sesión de Firebase no se podía iniciar sesión; interruptor activable sin biometría | `b675a24` | Face ID solo para la puerta del perfil; interruptor desactivado sin biometría. |
+| 24 | El logout deja `user` y la contraseña en memoria | `b675a24` | Se limpian; el email se conserva a propósito. |
+| 25 | Login del reloj sin progreso, con pulsaciones repetidas y la alerta dentro de un `if` | `b675a24` | Spinner, botón desactivado y alerta en la raíz. |
+| 26 | Búsquedas que se pisan, resultados viejos al no haber resultados, descargas bloqueantes | `ba95d28` | Cancelación y generación, "Sin resultados" o error, descarga concurrente que conserva el orden. |
+| 27 | `sendMessage` sin comprobar si hay alcance; el reloj ignoraba los mensajes | `028b149` | `updateApplicationContext` + `sendMessage` si hay alcance; ambas apps recargan al recibir. |
+| 28 | En el reloj se podía registrar dos veces una tarea hecha | `6cfe503` | Las acciones solo se abren para la tarea actual no hecha (por `id`). |
+| 29 | Reloj: título de Acciones oculto, giro que se desincroniza, nombres recortados, spinner en cada sincronización | `6cfe503` | `NavigationStack`, giro bloqueado durante la animación, texto adaptable, spinner solo en la primera carga. |
+| 30 | `SettingsView`: `.frame(width: .infinity)` no es válido | `6cfe503` | `maxWidth`. |
+| 31 | Columna vacía en iPad; botón de login con poco contraste; animación de borrado perdida | `6cfe503` | `.navigationViewStyle(.stack)`, colores con contraste, animación por `id`. |
+| 32 | Bloqueos para VoiceOver en las dos apps | `6cfe503`, `ba95d28` | Botones reales con etiquetas en español, moneda como un solo elemento con acción "Acciones". |
+| 33 | La rejilla de Perfil desborda (columnas fijas calculadas con `UIScreen.main`) | `6aef71c` | Columnas `.adaptive`. |
+| 34 | Concurrencia: una carga vieja pisaba a la nueva; DELETE antes que PUT tras varias altas | `ff04485` | Contador de generación y guardados pendientes por `id`. |
+| 35 | Los tests originales cerraban la sesión real de Firebase del simulador y escribían en `UserDefaults.standard` | `ff04485`, `b675a24` | Los tests usan mocks, `UserDefaults(suiteName:)` y un almacén de credenciales en memoria. |
+| 36 | Acciones del reloj: dos peticiones independientes (estado a medias, registros duplicados mientras hay red en curso) | `eaf8c67` | Un único PATCH atómico multi-ruta; las acciones se bloquean mientras se registra. |
+| 37 | Operaciones que terminaban tras el logout mostraban errores o cambiaban el estado | `eaf8c67` | Época de sesión. |
+| 38 | Una carga durante un alta pendiente perdía la tarea recién añadida | `eaf8c67` | Las altas pendientes se mezclan con el resultado de la carga. |
+| 39 | DELETE de una tarea cuyo guardado había fallado | `eaf8c67` | Se omite y se conserva el error del guardado. |
+| 40 | `isSearching` podía quedarse en `true` | `eaf8c67` | La generación se asigna al lanzar la búsqueda. |
+| 41 | Cada cambio provocaba dos recargas (contexto + mensaje) | `eaf8c67` | Token compartido; el receptor descarta duplicados. |
+| 42 | Se perdía el error del logout en Ajustes; al volver a entrar se abría el Perfil bloqueado | `eaf8c67` | Primero se cierra sesión y luego la hoja; tras el logout se vuelve a Inicio. |
+| 43 | `TimelineView` reiniciado en cada render; acción de VoiceOver sin efecto en tareas no actuales | `eaf8c67` | `.everyMinute`; acción solo cuando aplica. |
+| 44 | El verificador se guardaba si se cerraba sesión durante el cambio de contraseña | `eaf8c67` | Época de credenciales. |
+
+**Limitaciones conocidas (no son bugs):**
+- Las tareas no pueden cruzar la medianoche: una rutina es de un solo día, y Añadir y `addTask` rechazan fin ≤ inicio.
+- WatchConnectivity solo avisa de que hay que recargar; los datos siempre vienen de Firebase.
+- `TimePercentageTests` se salta cerca de medianoche porque depende de la hora real.
+
+### Detalle original de los bugs 1–17 (tal como se detectaron)
 
 1. **`faceIDProfileLogin()` persiste `isLoggedIn` en lugar de `isProfileLoggedIn` en `UserDefaults`**
    - **Ubicación**: `ViewModels/LoginViewModel.swift:107-110`
@@ -173,7 +229,7 @@ Regla común: los 59 tests sin tocar (salvo la Fase 4) y compilando `WatchTFM` y
 
 ## 4. Fuera de alcance / riesgos
 
-- Fuera de alcance: los bugs de la sección 3, migrar al SDK de RTDB, `async/await`/`@MainActor` (que cambian los hilos, ver B-4), Keychain (B-7) y funcionalidades nuevas. No se cambia la firma, los bundle IDs ni `GoogleService-Info.plist`.
-- Riesgo pbxproj (Fases 1, 3, 4): las altas y bajas se hacen a mano y se verifican compilando los dos esquemas.
-- Riesgo de las rutas de red sin tests (Fases 1 y 2): se revisa el diff línea a línea frente al original. Opcional: añadir tests con mocks después de la Fase 1 (no cuentan entre los 59).
-- Archivos compartidos: nada de `UIApplication`/`LAContext`/`UINavigationBar` en `Model/`, `ViewModels/` ni `Services/`.
+- **Refactor (sección 2):** se mergeó en `develop` en el PR #43 sin cambios de comportamiento.
+- **Fase B (sección 3):** completada en la rama `bugfix-refactor-plan-bugs`, con PR sin mergear. Se migró a `async`/`await` + `@MainActor`, Keychain y señales de WatchConnectivity.
+- **Sigue fuera de alcance:** migrar al SDK de RTDB, la sincronización de datos por WatchConnectivity (solo se avisa de recargar), las tareas que cruzan la medianoche y no cambiar la firma, los bundle IDs ni `GoogleService-Info.plist`.
+- **Riesgos:** el `project.pbxproj` clásico obliga a dar de alta y de baja los archivos a mano, y siempre se verifica compilando los dos esquemas. La conectividad real entre iPhone y reloj y Face ID solo se pueden comprobar en dispositivos físicos.
