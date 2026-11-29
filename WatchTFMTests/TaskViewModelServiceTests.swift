@@ -413,6 +413,31 @@ final class TaskViewModelServiceTests: XCTestCase {
         XCTAssertEqual(vm.getTaskItems().map(\.name), ["Segunda"])
     }
 
+    func testLoadDuringPendingEditKeepsEditedFieldsButServerProgress() async {
+        // Mientras el PATCH de una edición está en curso llega una carga (p. ej. por la señal del
+        // reloj): se conservan los campos editados, pero "hecha hoy" y las estadísticas vienen del
+        // servidor, que puede tener registros más recientes que la copia del editor.
+        let original = task("Desayunar", 8, 9, id: "t1")
+        let vm = await loadedViewModel([original])
+        service.suspendUpdates = true
+        XCTAssertEqual(vm.updateTask(task("Desayuno tranquilo", 8, 9, id: "t1")), .added)
+        await TestHelpers.waitUntil("update en curso") { self.service.pendingUpdateCount == 1 }
+
+        var fresh = original
+        fresh.taskTodayDone = true
+        fresh.stats.successCount = 3
+        service.fetchResult = .success([fresh])
+        await vm.loadTasks()
+
+        let item = vm.getTaskItems().first
+        XCTAssertEqual(item?.name, "Desayuno tranquilo")
+        XCTAssertEqual(item?.taskTodayDone, true)
+        XCTAssertEqual(item?.stats.successCount, 3)
+        service.resumeUpdates()
+        await vm.pendingSave?.value
+        XCTAssertEqual(vm.getTaskItems().first?.name, "Desayuno tranquilo")
+    }
+
     func testRemoveTaskDeletesByIdOnlyAfterSuccess() async {
         let a = task("A", 8, 9), b = task("B", 10, 11)
         let vm = await loadedViewModel([a, b])
