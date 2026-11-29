@@ -7,7 +7,6 @@
 
 import SwiftUI
 import Firebase
-import WatchConnectivity
 
 @main
 struct WatchTFMApp: App {
@@ -15,6 +14,7 @@ struct WatchTFMApp: App {
     
     init() {
         FirebaseApp.configure()
+        WatchConnectivityManager.shared.activate()
     }
     
     var body: some Scene {

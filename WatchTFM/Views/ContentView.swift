@@ -8,7 +8,7 @@
 import SwiftUI
 
 struct ContentView: View {
-    @StateObject private var taskViewModel = TaskViewModel()
+    @StateObject private var taskViewModel = TaskViewModel(syncNotifier: WatchConnectivityManager.shared)
     @StateObject private var loginViewModel = LoginViewModel()
     @StateObject private var searchViewModel = SearchViewModel()
     @State private var isEditing = false
@@ -16,8 +16,6 @@ struct ContentView: View {
     @State private var isPresentingAddView = false
     @State private var refreshHome: Bool = false
     @State private var pendingPictogram: PictogramResult?
-    
-    @ObservedObject private var connectivityManager = WatchConnectivityManager.shared
     
     var body: some View {
         NavigationView {
@@ -47,16 +45,11 @@ struct ContentView: View {
                         .animation(.default, value: isEditing)
                         .disabled(isEditing)
                 }
-                .alert(item: $connectivityManager.notificationMessage) { message in
-                    Alert(title: Text(message.text),
-                          dismissButton: .default(Text("Dismiss")))
-               }
                 .environmentObject(taskViewModel)
                 .navigationBarHidden(false)
                 .sheet(isPresented: $isPresentingAddView, onDismiss: {
                     pendingPictogram = nil
                     selectedTab = .home
-                    WatchConnectivityManager.shared.send("Hello from the phone")
                 }) {
                     AddView(taskViewModel: taskViewModel,
                             isPresentingAddView: $isPresentingAddView,
@@ -85,6 +78,11 @@ struct ContentView: View {
             Alert(title: Text("Error"),
                   message: Text(error.message),
                   dismissButton: .default(Text("OK")))
+        }
+        .onReceive(WatchConnectivityManager.shared.tasksChanged) { _ in
+            if loginViewModel.isLoggedIn {
+                Task { await taskViewModel.loadTasks() }
+            }
         }
     }
 }

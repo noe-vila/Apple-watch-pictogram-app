@@ -35,11 +35,15 @@ final class TaskViewModel: ObservableObject {
 
     private let taskService: TaskServiceProtocol
     private let now: () -> Date
+    private let syncNotifier: TaskSyncNotifying?
 
     /// No carga nada: la vista llama a `loadTasks()` cuando hay sesión.
-    init(taskService: TaskServiceProtocol = FirebaseTaskService(), now: @escaping () -> Date = Date.init) {
+    init(taskService: TaskServiceProtocol = FirebaseTaskService(),
+         now: @escaping () -> Date = Date.init,
+         syncNotifier: TaskSyncNotifying? = nil) {
         self.taskService = taskService
         self.now = now
+        self.syncNotifier = syncNotifier
     }
 
     func getTaskItems() -> [PictoTask] {
@@ -116,6 +120,7 @@ final class TaskViewModel: ObservableObject {
         defer { pendingSaves[task.id] = nil }
         do {
             try await taskService.save(task)
+            syncNotifier?.notifyTasksChanged()
         } catch {
             taskItems.removeAll { $0.id == task.id }
             self.error = TaskError(message: "No se pudo guardar la tarea. Se ha deshecho el cambio.")
@@ -128,6 +133,7 @@ final class TaskViewModel: ObservableObject {
         do {
             try await taskService.delete(taskID: task.id)
             taskItems.removeAll { $0.id == task.id }
+            syncNotifier?.notifyTasksChanged()
         } catch {
             self.error = TaskError(message: "No se pudo eliminar la tarea.")
         }
@@ -139,6 +145,7 @@ final class TaskViewModel: ObservableObject {
         do {
             try await taskService.markDone(taskID: task.id, at: now())
             markDoneLocally(task)
+            syncNotifier?.notifyTasksChanged()
         } catch {
             self.error = TaskError(message: "No se pudo marcar la tarea como hecha.")
         }
@@ -149,6 +156,7 @@ final class TaskViewModel: ObservableObject {
         do {
             try await taskService.finish(taskID: task.id, isSuccess: isSuccess, progress: progress)
             markDoneLocally(task)
+            syncNotifier?.notifyTasksChanged()
         } catch {
             self.error = TaskError(message: "No se pudo registrar el resultado de la tarea.")
         }

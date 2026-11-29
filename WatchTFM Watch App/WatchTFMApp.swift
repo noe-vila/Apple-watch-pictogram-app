@@ -10,10 +10,11 @@ import Firebase
 
 @main
 struct WatchTFM_Watch_AppApp: App {
-    @StateObject private var taskViewModel = TaskViewModel()
+    @StateObject private var taskViewModel = TaskViewModel(syncNotifier: WatchConnectivityManager.shared)
     
     init() {
         FirebaseApp.configure()
+        WatchConnectivityManager.shared.activate()
     }
     
     var body: some Scene {

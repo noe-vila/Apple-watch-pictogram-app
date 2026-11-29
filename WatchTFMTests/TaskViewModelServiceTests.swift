@@ -429,4 +429,78 @@ final class TaskViewModelServiceTests: XCTestCase {
         XCTAssertGreaterThan(changes, 0)
         XCTAssertEqual(offMain, 0)
     }
+
+    // MARK: - Sincronización Phone <-> Watch (LOT 5)
+
+    func testIsTasksChangedEventMatchesExpectedPayloads() {
+        XCTAssertTrue(WatchConnectivityManager.isTasksChangedEvent(["event": "tasksChanged"]))
+        XCTAssertTrue(WatchConnectivityManager.isTasksChangedEvent(["tasksChangedAt": 1234.5]))
+        XCTAssertFalse(WatchConnectivityManager.isTasksChangedEvent([:]))
+        XCTAssertFalse(WatchConnectivityManager.isTasksChangedEvent(["event": "other"]))
+        XCTAssertFalse(WatchConnectivityManager.isTasksChangedEvent(["message": "Hello from the phone"]))
+    }
+
+    func testSyncNotifierCalledOncePerSuccessfulMutation() async {
+        let spy = SyncSpy()
+        let existing = task("Existente", 8, 9)
+        service.fetchResult = .success([existing])
+        let vm = TaskViewModel(taskService: service, now: { [unowned self] in self.now }, syncNotifier: spy)
+
+        await vm.loadTasks()
+        XCTAssertEqual(spy.count, 0)
+
+        let new = task("Nueva", 10, 11)
+        XCTAssertEqual(vm.addTask(new), .added)
+        await vm.pendingSave?.value
+        XCTAssertEqual(spy.count, 1)
+
+        await vm.setTaskDone(task: new)
+        XCTAssertEqual(spy.count, 2)
+
+        await vm.finishTask(task: existing, isSuccess: true)
+        XCTAssertEqual(spy.count, 3)
+
+        await vm.removeTask(new)
+        XCTAssertEqual(spy.count, 4)
+    }
+
+    func testSyncNotifierNotCalledOnFailuresOrLoad() async {
+        let spy = SyncSpy()
+        let existing = task("Existente", 8, 9)
+        service.fetchResult = .success([existing])
+        let vm = TaskViewModel(taskService: service, now: { [unowned self] in self.now }, syncNotifier: spy)
+
+        await vm.loadTasks()
+        XCTAssertEqual(spy.count, 0)
+
+        service.fetchResult = .failure(MockError(message: "fetch"))
+        await vm.loadTasks()
+        XCTAssertEqual(spy.count, 0)
+
+        service.saveError = MockError(message: "save")
+        XCTAssertEqual(vm.addTask(task("Falla", 10, 11)), .added)
+        await vm.pendingSave?.value
+        XCTAssertEqual(spy.count, 0)
+
+        service.markDoneError = MockError(message: "done")
+        await vm.setTaskDone(task: existing)
+        XCTAssertEqual(spy.count, 0)
+
+        service.finishError = MockError(message: "finish")
+        await vm.finishTask(task: existing, isSuccess: false)
+        XCTAssertEqual(spy.count, 0)
+
+        service.deleteError = MockError(message: "delete")
+        await vm.removeTask(existing)
+        XCTAssertEqual(spy.count, 0)
+    }
+}
+
+@MainActor
+private final class SyncSpy: TaskSyncNotifying {
+    var count = 0
+
+    func notifyTasksChanged() {
+        count += 1
+    }
 }

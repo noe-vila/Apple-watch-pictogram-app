@@ -5,62 +5,78 @@
 //  Created by Noe Vila Muñoz on 29/5/23.
 //
 
+import Combine
 import Foundation
 import WatchConnectivity
 
-struct NotificationMessage: Identifiable {
-    let id = UUID()
-    let text: String
+protocol TaskSyncNotifying: AnyObject {
+    func notifyTasksChanged()
 }
 
-final class WatchConnectivityManager: NSObject, ObservableObject  {
+final class WatchConnectivityManager: NSObject, TaskSyncNotifying {
     static let shared = WatchConnectivityManager()
-    @Published var notificationMessage: NotificationMessage? = nil
-    
+    let tasksChanged = PassthroughSubject<Void, Never>()
+
     private override init() {
         super.init()
-        
-        if WCSession.isSupported() {
-            WCSession.default.delegate = self
-            WCSession.default.activate()
+    }
+
+    func activate() {
+        guard WCSession.isSupported() else { return }
+        let session = WCSession.default
+        if session.delegate !== self {
+            session.delegate = self
+        }
+        if session.activationState == .notActivated {
+            session.activate()
         }
     }
-    
-    private let kMessageKey = "message"
-    
-    func send(_ message: String) {
-        guard WCSession.default.activationState == .activated else {
-            return
-        }
+
+    func notifyTasksChanged() {
+        guard WCSession.isSupported() else { return }
+        let session = WCSession.default
+        guard session.activationState == .activated else { return }
 #if os(iOS)
-        guard WCSession.default.isWatchAppInstalled else {
-            return
-        }
+        guard session.isWatchAppInstalled else { return }
 #else
-        guard WCSession.default.isCompanionAppInstalled else {
-            return
-        }
+        guard session.isCompanionAppInstalled else { return }
 #endif
-        
-        WCSession.default.sendMessage([kMessageKey : message], replyHandler: nil) { error in
-            print("Cannot send message: \(String(describing: error))")
+
+        try? session.updateApplicationContext(["tasksChangedAt": Date().timeIntervalSince1970])
+
+        if session.isReachable {
+            session.sendMessage(["event": "tasksChanged"], replyHandler: nil) { error in
+                print("Cannot send tasksChanged message: \(String(describing: error))")
+            }
         }
+    }
+
+    static func isTasksChangedEvent(_ payload: [String: Any]) -> Bool {
+        payload["event"] as? String == "tasksChanged" || payload["tasksChangedAt"] != nil
     }
 }
 
 extension WatchConnectivityManager: WCSessionDelegate {
-    func session(_ session: WCSession, didReceiveMessage message: [String : Any]) {
-        if let notificationText = message[kMessageKey] as? String {
-            DispatchQueue.main.async { [weak self] in
-                self?.notificationMessage = NotificationMessage(text: notificationText)
+    func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+        if Self.isTasksChangedEvent(message) {
+            DispatchQueue.main.async {
+                self.tasksChanged.send()
             }
         }
     }
-    
+
+    func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
+        if Self.isTasksChangedEvent(applicationContext) {
+            DispatchQueue.main.async {
+                self.tasksChanged.send()
+            }
+        }
+    }
+
     func session(_ session: WCSession,
                  activationDidCompleteWith activationState: WCSessionActivationState,
                  error: Error?) {}
-    
+
     #if os(iOS)
     func sessionDidBecomeInactive(_ session: WCSession) {}
     func sessionDidDeactivate(_ session: WCSession) {

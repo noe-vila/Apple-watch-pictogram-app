@@ -11,8 +11,6 @@ struct ContentView: View {
     @StateObject private var loginViewModel = LoginViewModel()
     @EnvironmentObject var taskViewModel: TaskViewModel
     
-    @ObservedObject private var connectivityManager = WatchConnectivityManager.shared
-    
     var body: some View {
         Group {
             if loginViewModel.isLoggedIn {
@@ -36,6 +34,11 @@ struct ContentView: View {
             Alert(title: Text("Error"),
                   message: Text(error.message),
                   dismissButton: .default(Text("OK")))
+        }
+        .onReceive(WatchConnectivityManager.shared.tasksChanged) { _ in
+            if loginViewModel.isLoggedIn {
+                Task { await taskViewModel.loadTasks() }
+            }
         }
     }
 }
