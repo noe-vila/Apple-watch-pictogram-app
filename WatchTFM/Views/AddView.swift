@@ -30,87 +30,12 @@ struct AddView: View {
     var body: some View {
         VStack (spacing: 50) {
             Spacer()
-            VStack (spacing: 5) {
-                TextField("", text: $taskName)
-                    .placeholder(when: taskName.isEmpty) {
-                        Text("Nombre de la tarea".uppercased())
-                    }
-                    .keyboardType(.default)
-                    .submitLabel(.done)
-                    .onSubmit {
-                        searchViewModel.searchText = taskName
-                        searchViewModel.performSearch()
-                    }
-                Divider()
-            }
-            .foregroundColor(taskName.isEmpty ? .secondary : .primary)
-            
-            VStack (spacing: 5) {
-                Button(action: {
-                    if !taskName.isEmpty {
-                        searchViewModel.searchText = taskName
-                        searchViewModel.performSearch()
-                    }
-                    showingImageSearcher = true
-                    self.hideKeyboard()
-                }) {
-                    HStack {
-                        Text(selectedImage != nil && selectedImage != Image(systemName: "figure.wave") ? "Pictograma".uppercased() : "Buscar Pictograma".uppercased())
-                            .cornerRadius(10)
-                            .padding(.bottom, -25)
-                        
-                        Spacer()
-                        
-                        if let image = selectedImage {
-                            image
-                                .resizable()
-                                .aspectRatio(contentMode: .fit)
-                                .frame(width: 50, height: 50)
-                                .cornerRadius(10)
-                        }
-                    }
-                }
-                Divider()
-            }
-            .foregroundColor(selectedImage != nil && selectedImage != Image(systemName: "figure.wave") ? .primary : .secondary)
-            
-            
-            VStack (spacing: 5) {
-                DatePicker("Hora de comienzo".uppercased(), selection: $startTime, displayedComponents: [.hourAndMinute])
-                Divider()
-            }
-            .foregroundColor(startTime > zeroTime || endTime > startTime ? .primary : .secondary)
-            
-            VStack (spacing: 5) {
-                DatePicker("Hora de fin".uppercased(), selection: $endTime, displayedComponents: [.hourAndMinute])
-                Divider()
-            }
-            .foregroundColor(endTime > startTime ? .primary : .secondary)
-            
+            taskNameField
+            pictogramField
+            startTimeField
+            endTimeField
             Spacer()
-            
-            Button(action: {
-                performForm()
-            }) {
-                Text("Guardar".uppercased())
-                    .frame(maxWidth: .infinity)
-                    .padding()
-                    .font(.headline)
-                    .background(isFormValid ? Color.primary : Color.gray)
-                    .foregroundColor(
-                        isFormValid ?
-                            (colorScheme == .light ? .white : .black) :
-                            (colorScheme == .light ? .black : .white)
-                    )
-                    .cornerRadius(5)
-            }
-            .disabled(!isFormValid)
-            .alert(isPresented: $showOverlapAlert) {
-                Alert(title: Text("Error añadiendo tarea"),
-                      message: Text("La tarea que intentas añadir se superpone en el tiempo con \(overlappedTask), por favor, modifica el tiempo para que no se superpongan y vuelve a guardar"),
-                      dismissButton: .default(Text("OK"))
-                )
-            }
+            saveButton
         }
         .onChange(of: taskName, perform: { _ in
             validateForm()
@@ -137,11 +62,105 @@ struct AddView: View {
                 showingImageSearcher = false
             }
         }
-        
+
     }
-    
+
+    /// `true` si el usuario ha elegido un pictograma distinto del icono por defecto.
+    private var hasSelectedPictogram: Bool {
+        selectedImage != nil && selectedImage != Image(systemName: "figure.wave")
+    }
+
+    private var taskNameField: some View {
+        VStack (spacing: 5) {
+            TextField("", text: $taskName)
+                .placeholder(when: taskName.isEmpty) {
+                    Text("Nombre de la tarea".uppercased())
+                }
+                .keyboardType(.default)
+                .submitLabel(.done)
+                .onSubmit {
+                    searchViewModel.searchText = taskName
+                    searchViewModel.performSearch()
+                }
+            Divider()
+        }
+        .foregroundColor(taskName.isEmpty ? .secondary : .primary)
+    }
+
+    private var pictogramField: some View {
+        VStack (spacing: 5) {
+            Button(action: {
+                if !taskName.isEmpty {
+                    searchViewModel.searchText = taskName
+                    searchViewModel.performSearch()
+                }
+                showingImageSearcher = true
+                self.hideKeyboard()
+            }) {
+                HStack {
+                    Text(hasSelectedPictogram ? "Pictograma".uppercased() : "Buscar Pictograma".uppercased())
+                        .cornerRadius(10)
+                        .padding(.bottom, -25)
+
+                    Spacer()
+
+                    if let image = selectedImage {
+                        image
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .frame(width: 50, height: 50)
+                            .cornerRadius(10)
+                    }
+                }
+            }
+            Divider()
+        }
+        .foregroundColor(hasSelectedPictogram ? .primary : .secondary)
+    }
+
+    private var startTimeField: some View {
+        VStack (spacing: 5) {
+            DatePicker("Hora de comienzo".uppercased(), selection: $startTime, displayedComponents: [.hourAndMinute])
+            Divider()
+        }
+        .foregroundColor(startTime > zeroTime || endTime > startTime ? .primary : .secondary)
+    }
+
+    private var endTimeField: some View {
+        VStack (spacing: 5) {
+            DatePicker("Hora de fin".uppercased(), selection: $endTime, displayedComponents: [.hourAndMinute])
+            Divider()
+        }
+        .foregroundColor(endTime > startTime ? .primary : .secondary)
+    }
+
+    private var saveButton: some View {
+        Button(action: {
+            performForm()
+        }) {
+            Text("Guardar".uppercased())
+                .frame(maxWidth: .infinity)
+                .padding()
+                .font(.headline)
+                .background(isFormValid ? Color.primary : Color.gray)
+                .foregroundColor(
+                    isFormValid ?
+                        (colorScheme == .light ? .white : .black) :
+                        (colorScheme == .light ? .black : .white)
+                )
+                .cornerRadius(5)
+        }
+        .disabled(!isFormValid)
+        .alert(isPresented: $showOverlapAlert) {
+            Alert(title: Text("Error añadiendo tarea"),
+                  message: Text("La tarea que intentas añadir se superpone en el tiempo con \(overlappedTask), por favor, modifica el tiempo para que no se superpongan y vuelve a guardar"),
+                  dismissButton: .default(Text("OK"))
+            )
+        }
+    }
+
     private func validateForm() {
-        isFormValid = !taskName.isEmpty && selectedImage != nil && selectedImage != Image(systemName: "figure.wave") && endTime > startTime
+        isFormValid = !taskName.isEmpty && hasSelectedPictogram && endTime > startTime
     }
     
     private func performForm() {

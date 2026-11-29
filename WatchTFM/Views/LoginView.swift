@@ -16,43 +16,14 @@ struct LoginView: View {
             if !isProfileLogin {
                 TitleView(isRegister: isRegister)
             }
-            Group {
-                if !isRegister {
-                    if !viewModel.isLoggedIn {
-                        EmailView(email: $viewModel.email)
-                    }
-                    if !viewModel.isLoggedIn || !viewModel.isProfileLoggedIn && !isFaceId {
-                        PasswordView(password: $viewModel.password)
-                    }
-                }
-            if viewModel.isLoggedIn {
-                BiometricToggleView(isFaceId: $isFaceId)
-            }
-            }
+            loginFields
             LoginButtonView(taskViewModel: taskViewModel, isRegister: $isRegister, isFaceId: $isFaceId, isAuthenticationSuccessful: isAuthenticationSuccessful, viewModel: viewModel)
-            if !isRegister && !viewModel.isLoggedIn {
-                HStack {
-                    ForgotPasswordTextView()
-                        .onTapGesture {
-                            showForgotPassword = true
-                        }
-                    Spacer()
-                }
-            }
+            forgotPasswordRow
             Spacer()
             if !isProfileLogin {
                 NoAccountView(isRegister: isRegister)
             }
-            Group {
-                if isRegister {
-                    if !viewModel.isLoggedIn {
-                        EmailView(email: $viewModel.email)
-                    }
-                    if !viewModel.isLoggedIn || !viewModel.isProfileLoggedIn && !isFaceId {
-                        PasswordView(password: $viewModel.password)
-                    }
-                }
-            }
+            registerFields
             if !viewModel.isLoggedIn {
                 SignUpButtonView(isRegister: $isRegister, viewModel: viewModel)
             }
@@ -66,6 +37,47 @@ struct LoginView: View {
             showForgotPassword = false
         }) {
             ForgotPasswordView(viewModel: viewModel, showForgotPassword: $showForgotPassword)
+        }
+    }
+
+    /// Campos de email/contraseña; se muestran arriba (login) o abajo (registro).
+    @ViewBuilder private var credentialFields: some View {
+        if !viewModel.isLoggedIn {
+            EmailView(email: $viewModel.email)
+        }
+        if !viewModel.isLoggedIn || !viewModel.isProfileLoggedIn && !isFaceId {
+            PasswordView(password: $viewModel.password)
+        }
+    }
+
+    private var loginFields: some View {
+        Group {
+            if !isRegister {
+                credentialFields
+            }
+            if viewModel.isLoggedIn {
+                BiometricToggleView(isFaceId: $isFaceId)
+            }
+        }
+    }
+
+    @ViewBuilder private var forgotPasswordRow: some View {
+        if !isRegister && !viewModel.isLoggedIn {
+            HStack {
+                ForgotPasswordTextView()
+                    .onTapGesture {
+                        showForgotPassword = true
+                    }
+                Spacer()
+            }
+        }
+    }
+
+    private var registerFields: some View {
+        Group {
+            if isRegister {
+                credentialFields
+            }
         }
     }
 }

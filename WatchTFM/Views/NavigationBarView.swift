@@ -7,18 +7,25 @@
 
 import SwiftUI
 
+enum AppTab: String {
+    case home = "Home"
+    case search = "Search"
+    case add = "Add"
+    case profile = "Profile"
+}
+
 struct NavigationBarView: View {
-    @Binding var selectedTab: String
-    
+    @Binding var selectedTab: AppTab
+
     var body: some View {
         HStack(spacing: 0) {
-            TabButton(imageName: "house", selectedImageName: "house.fill", tabName: "Home", selectedTab: $selectedTab)
+            TabButton(imageName: "house", selectedImageName: "house.fill", tabName: .home, selectedTab: $selectedTab)
             Spacer()
-            TabButton(imageName: "magnifyingglass.circle", selectedImageName: "magnifyingglass.circle.fill", tabName: "Search", selectedTab: $selectedTab)
+            TabButton(imageName: "magnifyingglass.circle", selectedImageName: "magnifyingglass.circle.fill", tabName: .search, selectedTab: $selectedTab)
             Spacer()
-            TabButton(imageName: "plus.circle", selectedImageName: "plus.circle.fill", tabName: "Add", selectedTab: $selectedTab)
+            TabButton(imageName: "plus.circle", selectedImageName: "plus.circle.fill", tabName: .add, selectedTab: $selectedTab)
             Spacer()
-            TabButton(imageName: "person", selectedImageName: "person.fill", tabName: "Profile", selectedTab: $selectedTab)
+            TabButton(imageName: "person", selectedImageName: "person.fill", tabName: .profile, selectedTab: $selectedTab)
         }
         .padding()
         .background(NavigationBarStyle())
@@ -29,8 +36,8 @@ struct NavigationBarView: View {
 struct TabButton: View {
     let imageName: String
     let selectedImageName: String
-    let tabName: String
-    @Binding var selectedTab: String
+    let tabName: AppTab
+    @Binding var selectedTab: AppTab
     
     var body: some View {
         Button(action: {
