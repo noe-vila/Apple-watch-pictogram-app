@@ -15,6 +15,7 @@ struct ContentView: View {
     @State private var selectedTab: AppTab = .home
     @State private var isPresentingAddView = false
     @State private var refreshHome: Bool = false
+    @State private var pendingPictogram: PictogramResult?
     
     @ObservedObject private var connectivityManager = WatchConnectivityManager.shared
     
@@ -26,7 +27,10 @@ struct ContentView: View {
                         HomeView(taskViewModel: taskViewModel, isEditing: $isEditing, refreshHome: $refreshHome)
                             .animation(.default, value: isEditing)
                     } else if selectedTab == .search {
-                        SearchView(viewModel: searchViewModel, onImageSelected: { _ in })
+                        SearchView(viewModel: searchViewModel, onImageSelected: { result in
+                            pendingPictogram = result
+                            selectedTab = .add
+                        })
                     } else if selectedTab == .profile {
                         ProfileView(viewModel: loginViewModel, taskViewModel: taskViewModel)
                             .onAppear {
@@ -50,12 +54,14 @@ struct ContentView: View {
                 .environmentObject(taskViewModel)
                 .navigationBarHidden(false)
                 .sheet(isPresented: $isPresentingAddView, onDismiss: {
+                    pendingPictogram = nil
                     selectedTab = .home
                     WatchConnectivityManager.shared.send("Hello from the phone")
                 }) {
                     AddView(taskViewModel: taskViewModel,
                             isPresentingAddView: $isPresentingAddView,
-                            refreshHome: $refreshHome)
+                            refreshHome: $refreshHome,
+                            initialPictogram: pendingPictogram)
                 }
                 .onChange(of: selectedTab) { newTab in
                     isPresentingAddView = newTab == .add

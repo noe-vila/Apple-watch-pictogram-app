@@ -8,7 +8,7 @@
 import SwiftUI
 
 struct SearchView: View {
-    @State var viewModel: SearchViewModel
+    @ObservedObject var viewModel: SearchViewModel
     @State private var isEditing = false
     var onImageSelected: (PictogramResult) -> Void
     
@@ -32,21 +32,24 @@ struct SearchView: View {
                                         .foregroundColor(Color.secondary)
                                 }
                             } else {
-                                ForEach(viewModel.searchResults, id: \.self) { pictogram in
-                                    ZStack {
-                                        RoundedRectangle(cornerRadius: 20)
-                                            .strokeBorder(Color.secondary, lineWidth: 4)
-                                            .background(RoundedRectangle(cornerRadius: 20).foregroundColor(Color.secondary.opacity(0.2)))
-                                            .frame(width: 250, height: 250)
-                                        Image(uiImage: pictogram.image)
-                                            .resizable()
-                                            .aspectRatio(contentMode: .fill)
-                                            .frame(width: 250, height: 250)
-                                            .clipShape(RoundedRectangle(cornerRadius: 20))
-                                            .onTapGesture {
-                                                onImageSelected(pictogram)
-                                            }
+                                ForEach(viewModel.searchResults) { pictogram in
+                                    Button {
+                                        onImageSelected(pictogram)
+                                    } label: {
+                                        ZStack {
+                                            RoundedRectangle(cornerRadius: 20)
+                                                .strokeBorder(Color.secondary, lineWidth: 4)
+                                                .background(RoundedRectangle(cornerRadius: 20).foregroundColor(Color.secondary.opacity(0.2)))
+                                                .frame(width: 250, height: 250)
+                                            Image(uiImage: pictogram.image)
+                                                .resizable()
+                                                .aspectRatio(contentMode: .fill)
+                                                .frame(width: 250, height: 250)
+                                                .clipShape(RoundedRectangle(cornerRadius: 20))
+                                        }
                                     }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel(pictogram.label ?? "Pictograma")
                                 }
                             }
                         }
@@ -57,6 +60,18 @@ struct SearchView: View {
                 }
             }
             .animation(.default, value: viewModel.searchResults.count < 2)
+
+            if let errorMessage = viewModel.errorMessage {
+                Text(errorMessage)
+                    .foregroundColor(.red)
+                    .font(.footnote)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal)
+            } else if viewModel.hasSearched && viewModel.searchResults.isEmpty && !viewModel.isSearching {
+                Text("Sin resultados")
+                    .foregroundColor(.secondary)
+                    .font(.subheadline)
+            }
             
             VStack {
                 HStack {
@@ -66,13 +81,13 @@ struct SearchView: View {
                     .foregroundColor(Color.secondary)
                     .onSubmit({
                         hideKeyboardIfEditing()
-                        viewModel.performSearch()
+                        viewModel.search()
                     })
                     .keyboardType(.default)
                     .submitLabel(.search)
                     Button(action: {
                         hideKeyboardIfEditing()
-                        viewModel.performSearch()
+                        viewModel.search()
                     }) {
                         if viewModel.isSearching {
                             ProgressView()
@@ -85,6 +100,7 @@ struct SearchView: View {
                                 .foregroundColor(Color.primary)
                         }
                     }
+                    .accessibilityLabel("Buscar")
                 }
                 Divider()
                     .padding(.top, -1)

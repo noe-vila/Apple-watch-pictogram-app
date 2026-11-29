@@ -6,75 +6,95 @@
 import Foundation
 import UIKit
 
+enum PictogramServiceError: Error, Equatable {
+    case http(statusCode: Int)
+    case invalidResponse
+}
+
 protocol PictogramServiceProtocol {
     func searchURL(for text: String) -> URL?
-    /// `completion` se llama siempre en la cola principal; `nil` indica fallo.
-    func fetchPictograms(at url: URL, completion: @escaping ([PictogramResult]?) -> Void)
+    func search(_ text: String) async throws -> [PictogramResult]
 }
 
 final class ArasaacPictogramService: PictogramServiceProtocol {
-    private struct Pictogram: Codable {
+    private struct Pictogram: Decodable {
         let _id: Int
+        let keywords: [Keyword]?
+
+        struct Keyword: Decodable {
+            let keyword: String
+        }
     }
 
     private let session: URLSession
-    private let loadImageData: (URL) -> Data?
 
-    init(session: URLSession = .shared,
-         loadImageData: @escaping (URL) -> Data? = { try? Data(contentsOf: $0) }) {
+    init(session: URLSession = .shared) {
         self.session = session
-        self.loadImageData = loadImageData
     }
 
     func searchURL(for text: String) -> URL? {
-        guard let encodedText = text.lowercased().addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !trimmed.isEmpty else {
+            return nil
+        }
+
+        let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#"))
+        guard let encodedText = trimmed.addingPercentEncoding(withAllowedCharacters: allowed),
               let url = URL(string: "https://api.arasaac.org/api/pictograms/es/search/\(encodedText)") else {
             return nil
         }
         return url
     }
 
-    func fetchPictograms(at url: URL, completion: @escaping ([PictogramResult]?) -> Void) {
-        let dataTask = session.dataTask(with: url) { data, response, error in
-            guard let data = data else {
-                DispatchQueue.main.async {
-                    completion(nil)
+    func search(_ text: String) async throws -> [PictogramResult] {
+        guard let url = searchURL(for: text) else {
+            return []
+        }
+
+        let (data, response) = try await session.data(from: url)
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw PictogramServiceError.invalidResponse
+        }
+
+        if httpResponse.statusCode == 404 {
+            return []
+        }
+
+        guard (200..<300).contains(httpResponse.statusCode) else {
+            throw PictogramServiceError.http(statusCode: httpResponse.statusCode)
+        }
+
+        let pictograms = try JSONDecoder().decode([Pictogram].self, from: data)
+        try Task.checkCancellation()
+
+        var ordered = [PictogramResult?](repeating: nil, count: pictograms.count)
+
+        await withTaskGroup(of: (Int, PictogramResult?).self) { group in
+            for (index, pictogram) in pictograms.enumerated() {
+                let id = pictogram._id
+                let label = pictogram.keywords?.first?.keyword
+                let imageURLString = "https://api.arasaac.org/api/pictograms/\(id)?download=false"
+
+                group.addTask { [session] in
+                    guard let imageURL = URL(string: imageURLString),
+                          let (imageData, imageResponse) = try? await session.data(from: imageURL),
+                          let imageHTTPResponse = imageResponse as? HTTPURLResponse,
+                          (200..<300).contains(imageHTTPResponse.statusCode),
+                          let image = UIImage(data: imageData) else {
+                        return (index, nil)
+                    }
+
+                    let result = PictogramResult(id: id, image: image, imageURL: imageURLString, label: label)
+                    return (index, result)
                 }
-                return
             }
 
-            do {
-                let searchResults = try JSONDecoder().decode([Pictogram].self, from: data)
-
-                DispatchQueue.global().async {
-                    let pictogramResults = searchResults.compactMap { (pictogram: Pictogram) -> PictogramResult? in
-                        guard let imageUrlString = self.getImageURLString(for: pictogram),
-                              let url = URL(string: imageUrlString),
-                              let data = self.loadImageData(url),
-                              let image = UIImage(data: data) else {
-                            return nil
-                        }
-
-                        let pictogramResult = PictogramResult(id: pictogram._id, image: image, imageURL: imageUrlString)
-                        return pictogramResult
-                    }
-
-                    DispatchQueue.main.async {
-                        completion(pictogramResults)
-                    }
-                }
-            } catch {
-                print("Error: \(error)")
-                DispatchQueue.main.async {
-                    completion(nil)
-                }
+            for await (index, result) in group {
+                ordered[index] = result
             }
         }
 
-        dataTask.resume()
-    }
-
-    private func getImageURLString(for pictogram: Pictogram) -> String? {
-        return "https://api.arasaac.org/api/pictograms/\(pictogram._id)?download=false"
+        try Task.checkCancellation()
+        return ordered.compactMap { $0 }
     }
 }

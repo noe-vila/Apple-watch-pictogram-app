@@ -25,6 +25,7 @@ struct AddView: View {
     @StateObject var searchViewModel = SearchViewModel()
     @Binding var isPresentingAddView: Bool
     @Binding var refreshHome: Bool
+    var initialPictogram: PictogramResult? = nil
     
     
     var body: some View {
@@ -54,15 +55,24 @@ struct AddView: View {
             validateForm()
         })
         .padding()
+        .onAppear {
+            if let initialPictogram, !hasSelectedPictogram {
+                select(initialPictogram)
+            }
+        }
         .sheet(isPresented: $showingImageSearcher) {
             ImageSearcherView(selectedImage: $selectedImage, searchViewModel: searchViewModel) { pictogramResult in
-                selectedImage = Image(uiImage: pictogramResult.image)
-                selectedImageData = pictogramResult.image.pngData() ?? Data()
-                avgColor = pictogramResult.image.dominantColor ?? UIColor.white
+                select(pictogramResult)
                 showingImageSearcher = false
             }
         }
 
+    }
+
+    private func select(_ result: PictogramResult) {
+        selectedImage = Image(uiImage: result.image)
+        selectedImageData = result.image.pngData() ?? Data()
+        avgColor = result.image.dominantColor ?? UIColor.white
     }
 
     /// `true` si el usuario ha elegido un pictograma distinto del icono por defecto.
@@ -80,7 +90,7 @@ struct AddView: View {
                 .submitLabel(.done)
                 .onSubmit {
                     searchViewModel.searchText = taskName
-                    searchViewModel.performSearch()
+                    searchViewModel.search()
                 }
             Divider()
         }
@@ -92,7 +102,7 @@ struct AddView: View {
             Button(action: {
                 if !taskName.isEmpty {
                     searchViewModel.searchText = taskName
-                    searchViewModel.performSearch()
+                    searchViewModel.search()
                 }
                 showingImageSearcher = true
                 self.hideKeyboard()
@@ -192,7 +202,7 @@ struct AddView: View {
 
 struct ImageSearcherView: View {
     @Binding var selectedImage: Image?
-    @StateObject var searchViewModel: SearchViewModel
+    @ObservedObject var searchViewModel: SearchViewModel
     var onImageSelected: (PictogramResult) -> Void
     
     var body: some View {
