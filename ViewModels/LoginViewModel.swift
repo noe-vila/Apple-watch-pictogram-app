@@ -12,8 +12,10 @@ import Firebase
 enum DefaultsKey {
     static let isProfileLoggedIn = "isProfileLoggedIn"
     static let isFaceIdEnabled = "isFaceIdEnabled"
-    static let password = "password"
-    static let hasPassword = "hasPassword"
+    /// Solo para la migración: versiones anteriores guardaban aquí la contraseña en claro.
+    static let legacyPassword = "password"
+    /// Solo para la migración: clave escrita y nunca leída por versiones anteriores.
+    static let legacyHasPassword = "hasPassword"
 }
 
 struct LoginError: Identifiable {
@@ -21,7 +23,8 @@ struct LoginError: Identifiable {
     let message: String
 }
 
-class LoginViewModel: ObservableObject {
+@MainActor
+final class LoginViewModel: ObservableObject {
     @Published var isLoggedIn: Bool = false
     @Published var isProfileLoggedIn: Bool
     @Published var email: String = ""
@@ -30,12 +33,19 @@ class LoginViewModel: ObservableObject {
     var user: User?
     private let auth: AuthServiceProtocol
     private let defaults: UserDefaults
+    private let credentials: CredentialStoring
 
+    static let wrongPasswordMessage = "Contraseña incorrecta"
+    static let logoutFailedMessage = "No se pudo cerrar sesión."
 
-    init(auth: AuthServiceProtocol = FirebaseAuthService(), defaults: UserDefaults = .standard) {
+    init(auth: AuthServiceProtocol = FirebaseAuthService(),
+         defaults: UserDefaults = .standard,
+         credentials: CredentialStoring = KeychainCredentialStore()) {
         self.auth = auth
         self.defaults = defaults
+        self.credentials = credentials
         _isProfileLoggedIn = Published(initialValue: defaults.bool(forKey: DefaultsKey.isProfileLoggedIn))
+        migrateLegacyPassword()
         if auth.currentUserID != nil {
             isLoggedIn = true
             isProfileLoggedIn = false
@@ -43,98 +53,160 @@ class LoginViewModel: ObservableObject {
         }
     }
 
-    func firebaseLogin(completion: @escaping (Bool) -> Void) {
-        auth.signIn(email: email, password: password) { [weak self] error in
-            guard let self = self else { return }
-
-            if let error = error {
-                self.error = LoginError(message: error.localizedDescription)
-                completion(false) // Call completion with false to indicate failure
-            } else {
-                self.handleSuccessfulLogin()
-                completion(true) // Call completion with true to indicate success
+    /// Sustituye la contraseña en claro de `UserDefaults` por su verificador en el Keychain.
+    private func migrateLegacyPassword() {
+        if let legacy = defaults.string(forKey: DefaultsKey.legacyPassword) {
+            do {
+                try credentials.save(PasswordVerifier.make(password: legacy))
+            } catch {
+                // Si el Keychain falla, la contraseña se descarta igualmente: `profileLogin`
+                // recurrirá a la reautenticación con Firebase.
+                print("No se pudo migrar la contraseña de perfil al Keychain: \(error)")
             }
+            defaults.removeObject(forKey: DefaultsKey.legacyPassword)
         }
+        defaults.removeObject(forKey: DefaultsKey.legacyHasPassword)
     }
 
-    func firebaseSignup() {
-        auth.createUser(email: email, password: password) { [weak self] error in
-            guard let self = self else { return }
+    // MARK: - Firebase
 
-            if let error = error {
-                self.error = LoginError(message: error.localizedDescription)
-            } else {
-                self.handleSuccessfulLogin()
-            }
+    func firebaseLogin() async -> Bool {
+        let typed = password
+        do {
+            try await auth.signIn(email: email, password: typed)
+        } catch {
+            self.error = LoginError(message: error.localizedDescription)
+            return false
         }
+        await handleSuccessfulLogin(password: typed)
+        return true
     }
 
-    func firebaseResetPasswordEmail(completion: @escaping (Error?) -> Void) {
-        auth.sendPasswordReset(email: email) { [weak self] error in
-            guard let self = self else { return }
-            if let error = error {
-                self.error = LoginError(message: error.localizedDescription)
-            }
-            completion(error)
+    func firebaseSignup() async -> Bool {
+        let typed = password
+        do {
+            try await auth.createUser(email: email, password: typed)
+        } catch {
+            self.error = LoginError(message: error.localizedDescription)
+            return false
         }
+        await handleSuccessfulLogin(password: typed)
+        return true
     }
 
-    private func handleSuccessfulLogin() {
+    /// No toca `error`: la hoja de "restaurar contraseña" muestra su propia alerta.
+    func firebaseResetPasswordEmail() async throws {
+        try await auth.sendPasswordReset(email: email)
+    }
+
+    private func handleSuccessfulLogin(password typed: String) async {
+        await storeVerifier(for: typed)
+        password = ""
         isLoggedIn = true
         isProfileLoggedIn = false
-        defaults.set(password, forKey: DefaultsKey.password)
-        password = ""
         user = auth.currentUser
     }
 
     func firebaseLogout() {
         do {
             try auth.signOut()
-            isLoggedIn = false
-            isProfileLoggedIn = false
-            defaults.set(isProfileLoggedIn, forKey: DefaultsKey.isProfileLoggedIn)
-            defaults.set(false, forKey: DefaultsKey.isFaceIdEnabled)
-        } catch let signOutError as NSError {
-            print("Error signing out: %@", signOutError)
+        } catch {
+            print("Error signing out: \(error)")
+            self.error = LoginError(message: Self.logoutFailedMessage)
+            return
         }
+        isLoggedIn = false
+        isProfileLoggedIn = false
+        defaults.set(isProfileLoggedIn, forKey: DefaultsKey.isProfileLoggedIn)
+        defaults.set(false, forKey: DefaultsKey.isFaceIdEnabled)
+        credentials.delete()
+        user = nil
+        password = ""
     }
 
-    func changePassword(newPassword: String) {
-        auth.updatePassword(to: newPassword) { [weak self] error in
-            guard let self = self else { return }
-
-            if let error = error {
-                self.error = LoginError(message: error.localizedDescription)
-            } else {
-                self.defaults.set(true, forKey: DefaultsKey.hasPassword)
-                self.defaults.set(newPassword, forKey: DefaultsKey.password)
-                self.password = ""
-                self.error = nil
-            }
+    @discardableResult
+    func changePassword(newPassword: String) async -> Bool {
+        do {
+            try await auth.updatePassword(to: newPassword)
+        } catch {
+            self.error = LoginError(message: error.localizedDescription)
+            return false
         }
+        await storeVerifier(for: newPassword)
+        password = ""
+        error = nil
+        return true
     }
+
+    // MARK: - Perfil (gate local)
 
     func faceIDProfileLogin() {
         isProfileLoggedIn = true
-        defaults.set(isLoggedIn, forKey: DefaultsKey.isProfileLoggedIn)
+        defaults.set(isProfileLoggedIn, forKey: DefaultsKey.isProfileLoggedIn)
     }
 
-    func profileLogin() {
-        if let savedPassword = defaults.string(forKey: DefaultsKey.password) {
-            if password == savedPassword {
-                isProfileLoggedIn = true
-                password = ""
-                defaults.set(isProfileLoggedIn, forKey: DefaultsKey.isProfileLoggedIn)
+    /// Con verificador guardado compara en local; sin él (p. ej. el Keychain falló o la
+    /// sesión es anterior a la migración) reautentica con Firebase y guarda el verificador.
+    func profileLogin() async {
+        let typed = password
+        if let verifier = credentials.loadVerifier() {
+            if await Self.verify(typed, with: verifier) {
+                unlockProfile()
             } else {
-                error = LoginError(message: "Contraseña incorrecta")
+                error = LoginError(message: Self.wrongPasswordMessage)
             }
+            return
         }
+
+        do {
+            try await auth.reauthenticate(password: typed)
+        } catch {
+            self.error = LoginError(message: Self.isConnectivityError(error)
+                                    ? error.localizedDescription
+                                    : Self.wrongPasswordMessage)
+            return
+        }
+        await storeVerifier(for: typed)
+        unlockProfile()
     }
 
     func profileLogout() {
         isProfileLoggedIn = false
         password = ""
         defaults.set(isProfileLoggedIn, forKey: DefaultsKey.isProfileLoggedIn)
+    }
 
+    private func unlockProfile() {
+        isProfileLoggedIn = true
+        defaults.set(isProfileLoggedIn, forKey: DefaultsKey.isProfileLoggedIn)
+        password = ""
+    }
+
+    // MARK: - Verificador
+
+    /// Los errores del Keychain no bloquean el login: sin verificador, `profileLogin` reautentica.
+    private func storeVerifier(for password: String) async {
+        let verifier = await Task.detached(priority: .userInitiated) {
+            PasswordVerifier.make(password: password)
+        }.value
+        do {
+            try credentials.save(verifier)
+        } catch {
+            print("No se pudo guardar el verificador de contraseña: \(error)")
+        }
+    }
+
+    /// PBKDF2 es deliberadamente lento: se calcula fuera del hilo principal.
+    private nonisolated static func verify(_ password: String, with verifier: PasswordVerifier) async -> Bool {
+        await Task.detached(priority: .userInitiated) {
+            verifier.matches(password)
+        }.value
+    }
+
+    /// Errores de Firebase Auth que no significan "contraseña incorrecta":
+    /// sin red (17020) y demasiadas peticiones (17010).
+    private nonisolated static func isConnectivityError(_ error: Error) -> Bool {
+        let nsError = error as NSError
+        return nsError.domain == AuthErrorDomain && [17020, 17010].contains(nsError.code)
     }
 }

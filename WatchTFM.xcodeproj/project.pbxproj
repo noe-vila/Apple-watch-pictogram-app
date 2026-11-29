@@ -25,6 +25,10 @@
 		DC57A40C2A23AC6500355B10 /* LoginViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC57A40A2A23AC6500355B10 /* LoginViewModel.swift */; };
 		DCA100010000000000000002 /* AuthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCA100010000000000000001 /* AuthService.swift */; };
 		DCA100010000000000000003 /* AuthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCA100010000000000000001 /* AuthService.swift */; };
+		DCA200010000000000000002 /* CredentialStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCA200010000000000000001 /* CredentialStore.swift */; };
+		DCA200010000000000000003 /* CredentialStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCA200010000000000000001 /* CredentialStore.swift */; };
+		7E57000000000000000000E0 /* InMemoryCredentialStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E5700000000000000000080 /* InMemoryCredentialStore.swift */; };
+		7E57000000000000000000E1 /* CredentialStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E5700000000000000000081 /* CredentialStoreTests.swift */; };
 		DCA100020000000000000002 /* TaskService.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCA100020000000000000001 /* TaskService.swift */; };
 		DCA100020000000000000003 /* TaskService.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCA100020000000000000001 /* TaskService.swift */; };
 		DCA100030000000000000002 /* PictogramService.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCA100030000000000000001 /* PictogramService.swift */; };
@@ -122,6 +126,9 @@
 		DC57A4072A23AC5000355B10 /* TaskViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskViewModel.swift; sourceTree = "<group>"; };
 		DC57A40A2A23AC6500355B10 /* LoginViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginViewModel.swift; sourceTree = "<group>"; };
 		DCA100010000000000000001 /* AuthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthService.swift; sourceTree = "<group>"; };
+		DCA200010000000000000001 /* CredentialStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CredentialStore.swift; sourceTree = "<group>"; };
+		7E5700000000000000000080 /* InMemoryCredentialStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InMemoryCredentialStore.swift; sourceTree = "<group>"; };
+		7E5700000000000000000081 /* CredentialStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CredentialStoreTests.swift; sourceTree = "<group>"; };
 		DCA100020000000000000001 /* TaskService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskService.swift; sourceTree = "<group>"; };
 		DCA100030000000000000001 /* PictogramService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PictogramService.swift; sourceTree = "<group>"; };
 		DC68C5712A23CBC600B3804B /* GoogleService-Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; path = "GoogleService-Info.plist"; sourceTree = "<group>"; };
@@ -266,6 +273,7 @@
 				DC57A4072A23AC5000355B10 /* TaskViewModel.swift */,
 				DC57A40A2A23AC6500355B10 /* LoginViewModel.swift */,
 				DCA100010000000000000001 /* AuthService.swift */,
+				DCA200010000000000000001 /* CredentialStore.swift */,
 				DCA100020000000000000001 /* TaskService.swift */,
 			);
 			path = ViewModels;
@@ -340,6 +348,7 @@
 				7E5700000000000000000074 /* FirebaseTaskServiceTests.swift */,
 				7E5700000000000000000075 /* TaskViewModelServiceTests.swift */,
 				7E5700000000000000000076 /* LoginViewModelAuthTests.swift */,
+				7E5700000000000000000081 /* CredentialStoreTests.swift */,
 				7E5700000000000000000077 /* SearchViewModelServiceTests.swift */,
 			);
 			path = WatchTFMTests;
@@ -352,6 +361,7 @@
 				7E5700000000000000000071 /* MockTaskService.swift */,
 				7E5700000000000000000072 /* MockPictogramService.swift */,
 				7E5700000000000000000073 /* StubURLProtocol.swift */,
+				7E5700000000000000000080 /* InMemoryCredentialStore.swift */,
 			);
 			path = Mocks;
 			sourceTree = "<group>";
@@ -521,6 +531,7 @@
 				DCC033D82A21F45A00797A52 /* PictoTask.swift in Sources */,
 				DC57A40B2A23AC6500355B10 /* LoginViewModel.swift in Sources */,
 				DCA100010000000000000002 /* AuthService.swift in Sources */,
+				DCA200010000000000000002 /* CredentialStore.swift in Sources */,
 				DCA100020000000000000002 /* TaskService.swift in Sources */,
 				DCA100030000000000000002 /* PictogramService.swift in Sources */,
 				DC3012362A1A69BD008B5CA3 /* WatchTFMApp.swift in Sources */,
@@ -541,6 +552,7 @@
 				DCC033D92A21F45A00797A52 /* PictoTask.swift in Sources */,
 				DC57A40C2A23AC6500355B10 /* LoginViewModel.swift in Sources */,
 				DCA100010000000000000003 /* AuthService.swift in Sources */,
+				DCA200010000000000000003 /* CredentialStore.swift in Sources */,
 				DCA100020000000000000003 /* TaskService.swift in Sources */,
 				DC4731962A2201D800A86DF0 /* TaskView.swift in Sources */,
 				DC3012482A1A69BF008B5CA3 /* WatchTFMApp.swift in Sources */,
@@ -564,6 +576,8 @@
 				7E57000000000000000000D4 /* FirebaseTaskServiceTests.swift in Sources */,
 				7E57000000000000000000D5 /* TaskViewModelServiceTests.swift in Sources */,
 				7E57000000000000000000D6 /* LoginViewModelAuthTests.swift in Sources */,
+				7E57000000000000000000E0 /* InMemoryCredentialStore.swift in Sources */,
+				7E57000000000000000000E1 /* CredentialStoreTests.swift in Sources */,
 				7E57000000000000000000D7 /* SearchViewModelServiceTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

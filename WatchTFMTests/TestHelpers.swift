@@ -29,15 +29,6 @@ enum TestHelpers {
                       "Test dependiente de la hora: se omite cerca de medianoche")
     }
 
-    /// Garantiza que no hay usuario de Firebase en el simulador, para que
-    /// `TaskViewModel` nunca escriba en la base de datos real durante los tests.
-    static func ensureSignedOut() throws {
-        // Se usa LoginViewModel para no tener que enlazar Firebase en el bundle de tests.
-        let login = LoginViewModel()
-        if login.isLoggedIn { login.firebaseLogout() }
-        try XCTSkipIf(LoginViewModel().isLoggedIn, "Hay un usuario de Firebase en el simulador y no se pudo cerrar sesión")
-    }
-
     /// Fecha real fija (15/3/2026) a la hora indicada, para el reloj inyectado de `TaskViewModel`.
     static func clock(_ hour: Int, _ minute: Int, _ second: Int = 0) -> Date {
         Calendar.current.date(from: DateComponents(year: 2026, month: 3, day: 15, hour: hour, minute: minute, second: second))!

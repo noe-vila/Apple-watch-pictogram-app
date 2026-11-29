@@ -10,11 +10,14 @@ protocol AuthServiceProtocol {
     var currentUser: User? { get }
     /// `uid` del usuario actual; permite comprobar la sesión sin construir un `FirebaseAuth.User` (mocks).
     var currentUserID: String? { get }
-    func signIn(email: String, password: String, completion: @escaping (Error?) -> Void)
-    func createUser(email: String, password: String, completion: @escaping (Error?) -> Void)
-    func sendPasswordReset(email: String, completion: @escaping (Error?) -> Void)
+    func signIn(email: String, password: String) async throws
+    func createUser(email: String, password: String) async throws
+    func sendPasswordReset(email: String) async throws
     func signOut() throws
-    func updatePassword(to newPassword: String, completion: @escaping (Error?) -> Void)
+    /// Sin usuario lanza `AuthServiceError.notAuthenticated`.
+    func updatePassword(to newPassword: String) async throws
+    /// Reautentica al usuario actual con su email y `password`. Sin usuario lanza `AuthServiceError.notAuthenticated`.
+    func reauthenticate(password: String) async throws
     /// Token de Firebase refrescado (`forcingRefresh: true`). Sin usuario lanza `AuthServiceError.notAuthenticated`.
     func idToken() async throws -> String
 }
@@ -32,47 +35,37 @@ final class FirebaseAuthService: AuthServiceProtocol {
         return Auth.auth().currentUser?.uid
     }
 
-    func signIn(email: String, password: String, completion: @escaping (Error?) -> Void) {
-        Auth.auth().signIn(withEmail: email, password: password) { _, error in
-            completion(error)
-        }
+    func signIn(email: String, password: String) async throws {
+        _ = try await Auth.auth().signIn(withEmail: email, password: password)
     }
 
-    func createUser(email: String, password: String, completion: @escaping (Error?) -> Void) {
-        Auth.auth().createUser(withEmail: email, password: password) { _, error in
-            completion(error)
-        }
+    func createUser(email: String, password: String) async throws {
+        _ = try await Auth.auth().createUser(withEmail: email, password: password)
     }
 
-    func sendPasswordReset(email: String, completion: @escaping (Error?) -> Void) {
-        Auth.auth().sendPasswordReset(withEmail: email) { error in
-            completion(error)
-        }
+    func sendPasswordReset(email: String) async throws {
+        try await Auth.auth().sendPasswordReset(withEmail: email)
     }
 
     func signOut() throws {
         try Auth.auth().signOut()
     }
 
-    /// Si no hay usuario autenticado no hace nada y nunca llama a `completion`.
-    func updatePassword(to newPassword: String, completion: @escaping (Error?) -> Void) {
-        guard let user = Auth.auth().currentUser else { return }
-        user.updatePassword(to: newPassword) { error in
-            completion(error)
+    func updatePassword(to newPassword: String) async throws {
+        guard let user = Auth.auth().currentUser else { throw AuthServiceError.notAuthenticated }
+        try await user.updatePassword(to: newPassword)
+    }
+
+    func reauthenticate(password: String) async throws {
+        guard let user = Auth.auth().currentUser, let email = user.email else {
+            throw AuthServiceError.notAuthenticated
         }
+        let credential = EmailAuthProvider.credential(withEmail: email, password: password)
+        _ = try await user.reauthenticate(with: credential)
     }
 
     func idToken() async throws -> String {
         guard let user = Auth.auth().currentUser else { throw AuthServiceError.notAuthenticated }
-        return try await withCheckedThrowingContinuation { continuation in
-            user.getIDTokenForcingRefresh(true) { token, error in
-                if let error = error {
-                    continuation.resume(throwing: error)
-                } else {
-                    // Firebase no devuelve token nil sin error; por si acaso, cadena vacía (→ .missingToken).
-                    continuation.resume(returning: token ?? "")
-                }
-            }
-        }
+        return try await user.idTokenForcingRefresh(true)
     }
 }

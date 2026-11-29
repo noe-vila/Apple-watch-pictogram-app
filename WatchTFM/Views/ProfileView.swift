@@ -88,7 +88,7 @@ struct ProfileView: View {
         } else {
             VStack {
                 Spacer()
-                LoginView(viewModel: viewModel, taskViewModel: taskViewModel)
+                LoginView(viewModel: viewModel)
                     .opacity(showLoginView ? 1 : 0)
                     .transition(.opacity)
                 Spacer()

@@ -64,7 +64,7 @@ struct ContentView: View {
                     refreshHome.toggle()
                 }
             } else {
-                LoginView(viewModel: loginViewModel, taskViewModel: taskViewModel)
+                LoginView(viewModel: loginViewModel)
                     .navigationBarHidden(false)
             }
         }

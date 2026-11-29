@@ -14,7 +14,8 @@ struct SettingsView: View {
     @Binding var showSettings: Bool
     @State private var changedPassword = false
     @State private var showCheckmark = false
-    let viewModel: LoginViewModel
+    @State private var isSaving = false
+    @ObservedObject var viewModel: LoginViewModel
     
     var body: some View {
         VStack {
@@ -43,19 +44,26 @@ struct SettingsView: View {
                 }
                 if newPassword.count > 6 {
                     Button(action: {
-                        viewModel.changePassword(newPassword: newPassword)
-                        changedPassword = true
-                        
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-                            changedPassword = false
+                        isSaving = true
+                        Task {
+                            // El check solo aparece si Firebase confirma el cambio.
+                            if await viewModel.changePassword(newPassword: newPassword) {
+                                changedPassword = true
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                                    changedPassword = false
+                                    newPassword = ""
+                                }
+                            }
+                            isSaving = false
                         }
                     }) {
                         Image(systemName: changedPassword ? "checkmark" : "square.and.arrow.down")
                             .accentColor(changedPassword ? .green : .gray)
                             .rotationEffect(.degrees(changedPassword ? 360 : 0))
                             .animation(.easeInOut, value: changedPassword)
-                        
+
                     }
+                    .disabled(isSaving || changedPassword)
                 }
                 
                 
@@ -92,6 +100,9 @@ struct SettingsView: View {
                 .animation(.default, value: showCheckmark)
             }
             .padding(.bottom)
+        }
+        .alert(item: $viewModel.error) { error in
+            Alert(title: Text("Error"), message: Text(error.message), dismissButton: .default(Text("OK")))
         }
     }
 }

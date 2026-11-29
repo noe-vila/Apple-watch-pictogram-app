@@ -10,7 +10,6 @@ import SwiftUI
 struct ContentView: View {
     @StateObject private var loginViewModel = LoginViewModel()
     @EnvironmentObject var taskViewModel: TaskViewModel
-    @State private var refreshHome = false
     
     @ObservedObject private var connectivityManager = WatchConnectivityManager.shared
     
@@ -23,7 +22,7 @@ struct ContentView: View {
                     TaskListView()
                 }
             } else {
-                LoginView(viewModel: loginViewModel, refreshHome: $refreshHome)
+                LoginView(viewModel: loginViewModel)
             }
         }
         .task(id: loginViewModel.isLoggedIn) {
