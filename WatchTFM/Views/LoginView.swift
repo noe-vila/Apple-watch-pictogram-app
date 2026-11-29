@@ -279,16 +279,12 @@ struct BiometricAuthenticator {
         var error: NSError?
         
         if context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) {
-            if #available(iOS 11.0, *) {
-                switch context.biometryType {
-                case .faceID:
-                    return "Usar Face ID"
-                case .touchID:
-                    return "Usar Touch ID"
-                default:
-                    return "Usar Biometrics"
-                }
-            } else {
+            switch context.biometryType {
+            case .faceID:
+                return "Usar Face ID"
+            case .touchID:
+                return "Usar Touch ID"
+            default:
                 return "Usar Biometrics"
             }
         } else {

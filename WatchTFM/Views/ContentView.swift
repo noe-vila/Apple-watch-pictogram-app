@@ -14,7 +14,6 @@ struct ContentView: View {
     @State private var isEditing = false
     @State private var selectedTab: String = "Home"
     @State private var isPresentingAddView = false
-    @State private var selectedImage: UIImage? = nil
     @State private var refreshHome: Bool = false
     
     @ObservedObject private var connectivityManager = WatchConnectivityManager.shared
@@ -27,9 +26,7 @@ struct ContentView: View {
                         HomeView(taskViewModel: taskViewModel, isEditing: $isEditing, refreshHome: $refreshHome)
                             .animation(.default, value: isEditing)
                     } else if selectedTab == "Search" {
-                        SearchView(viewModel: searchViewModel, onImageSelected: { pictogramResult in
-                            selectedImage = pictogramResult.image
-                        })
+                        SearchView(viewModel: searchViewModel, onImageSelected: { _ in })
                     } else if selectedTab == "Profile" {
                         ProfileView(viewModel: loginViewModel, taskViewModel: taskViewModel)
                             .onAppear {

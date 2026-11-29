@@ -1,5 +1,5 @@
 //
-//  SettingsView.swift
+//  AuthorView.swift
 //  WatchTFM
 //
 //  Created by Noe Vila Muñoz on 25/5/23.

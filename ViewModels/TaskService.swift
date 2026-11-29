@@ -150,7 +150,7 @@ final class FirebaseTaskService: TaskServiceProtocol {
 
                 if let httpResponse = response as? HTTPURLResponse, (200...299).contains(httpResponse.statusCode) {
                     onSuccess()
-                    print("Task finihed successfully.")
+                    print("Task finished successfully.")
                 } else {
                     print("Error setting task as done: \(response!)")
                 }

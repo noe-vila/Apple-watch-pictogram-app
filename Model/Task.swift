@@ -92,29 +92,20 @@ extension DateFormatter {
 extension UIColor {
     func encodeToData() -> Data {
         var colorData: Data?
-        if #available(iOS 12.0, *) {
-            do {
-                colorData = try NSKeyedArchiver.archivedData(withRootObject: self, requiringSecureCoding: true)
-            } catch {
-                print("Failed to encode color data: \(error)")
-            }
-        } else {
-            colorData = NSKeyedArchiver.archivedData(withRootObject: self)
+        do {
+            colorData = try NSKeyedArchiver.archivedData(withRootObject: self, requiringSecureCoding: true)
+        } catch {
+            print("Failed to encode color data: \(error)")
         }
         return colorData ?? Data()
     }
     
     static func decodeFromData(_ data: Data) -> UIColor? {
-        if #available(iOS 12.0, *) {
-            do {
-                let color = try NSKeyedUnarchiver.unarchivedObject(ofClass: UIColor.self, from: data)
-                return color
-            } catch {
-                print("Failed to decode color data: \(error)")
-            }
-        } else {
-            let color = NSKeyedUnarchiver.unarchiveObject(with: data) as? UIColor
+        do {
+            let color = try NSKeyedUnarchiver.unarchivedObject(ofClass: UIColor.self, from: data)
             return color
+        } catch {
+            print("Failed to decode color data: \(error)")
         }
         return nil
     }

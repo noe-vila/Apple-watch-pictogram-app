@@ -6,13 +6,11 @@
 //
 
 import SwiftUI
-import CoreImage
 
 struct AddView: View {
     @Environment(\.colorScheme) var colorScheme: ColorScheme
     @State private var taskName = ""
     @State private var selectedImage: Image? = Image(systemName: "figure.wave")
-    @State private var selectedImageURL: String = ""
     @State private var selectedImageData: Data = Data()
     @State private var showingImageSearcher = false
     @State private var zeroTime = Calendar.current.startOfDay(for: .now)
@@ -21,7 +19,7 @@ struct AddView: View {
     @State private var isStartTimeModified = false
     @State private var isFormValid = false
     @State private var showOverlapAlert: Bool = false
-    @State private var overlapedTask: String = ""
+    @State private var overlappedTask: String = ""
     @State private var avgColor: UIColor = UIColor.white
     var taskViewModel: TaskViewModel
     @StateObject var searchViewModel = SearchViewModel()
@@ -109,7 +107,7 @@ struct AddView: View {
             .disabled(!isFormValid)
             .alert(isPresented: $showOverlapAlert) {
                 Alert(title: Text("Error añadiendo tarea"),
-                      message: Text("La tarea que intentas añadir se superpone en el tiempo con \(overlapedTask), por favor, modifica el tiempo para que no se superpongan y vuelve a guardar"),
+                      message: Text("La tarea que intentas añadir se superpone en el tiempo con \(overlappedTask), por favor, modifica el tiempo para que no se superpongan y vuelve a guardar"),
                       dismissButton: .default(Text("OK"))
                 )
             }
@@ -134,7 +132,6 @@ struct AddView: View {
         .sheet(isPresented: $showingImageSearcher) {
             ImageSearcherView(selectedImage: $selectedImage, searchViewModel: searchViewModel) { pictogramResult in
                 selectedImage = Image(uiImage: pictogramResult.image)
-                selectedImageURL = pictogramResult.imageURL
                 selectedImageData = pictogramResult.image.pngData() ?? Data()
                 avgColor = pictogramResult.image.dominantColor ?? UIColor.white
                 showingImageSearcher = false
@@ -162,7 +159,7 @@ struct AddView: View {
 
         if let overlapped = taskViewModel.addTask(task) {
             showOverlapAlert = true
-            overlapedTask = overlapped
+            overlappedTask = overlapped
         } else {
             refreshHome.toggle()
             isPresentingAddView = false
@@ -201,20 +198,6 @@ extension View {
 }
 
 extension UIImage {
-    var averageColor: UIColor? {
-        guard let inputImage = CIImage(image: self) else { return nil }
-        let extentVector = CIVector(x: inputImage.extent.origin.x, y: inputImage.extent.origin.y, z: inputImage.extent.size.width, w: inputImage.extent.size.height)
-
-        guard let filter = CIFilter(name: "CIAreaAverage", parameters: [kCIInputImageKey: inputImage, kCIInputExtentKey: extentVector]) else { return nil }
-        guard let outputImage = filter.outputImage else { return nil }
-
-        var bitmap = [UInt8](repeating: 0, count: 4)
-        let context = CIContext(options: [.workingColorSpace: kCFNull!])
-        context.render(outputImage, toBitmap: &bitmap, rowBytes: 4, bounds: CGRect(x: 0, y: 0, width: 1, height: 1), format: .RGBA8, colorSpace: nil)
-
-        return UIColor(red: CGFloat(bitmap[0]) / 255, green: CGFloat(bitmap[1]) / 255, blue: CGFloat(bitmap[2]) / 255, alpha: 1.0)
-    }
-    
     var dominantColor: UIColor? {
         guard let cgImage = self.cgImage else {
                 return nil

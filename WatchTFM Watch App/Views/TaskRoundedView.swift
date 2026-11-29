@@ -1,5 +1,5 @@
 //
-//  TaskView.swift
+//  TaskRoundedView.swift
 //  WatchTFM Watch App
 //
 //  Created by Noe Vila Muñoz on 27/5/23.

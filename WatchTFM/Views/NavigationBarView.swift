@@ -1,5 +1,5 @@
 //
-//  NavigationBa.swift
+//  NavigationBarView.swift
 //  WatchTFM
 //
 //  Created by Noe Vila Muñoz on 23/5/23.
