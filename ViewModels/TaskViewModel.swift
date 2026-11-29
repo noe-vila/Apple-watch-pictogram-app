@@ -10,7 +10,7 @@ import SwiftUI
 
 class TaskViewModel: ObservableObject {
     @Published private var taskItems: [PictoTask] = []
-    let baseURL = "https://pictowatch-95035-default-rtdb.europe-west1.firebasedatabase.app"
+    let baseURL = FirebaseTaskService.defaultBaseURL
     var isLoading: Bool = false
     private let taskService: TaskServiceProtocol
 

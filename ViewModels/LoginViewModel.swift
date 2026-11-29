@@ -36,10 +36,10 @@ class LoginViewModel: ObservableObject {
         self.auth = auth
         self.defaults = defaults
         _isProfileLoggedIn = Published(initialValue: defaults.bool(forKey: DefaultsKey.isProfileLoggedIn))
-        if let authUser = auth.currentUser {
+        if auth.currentUserID != nil {
             isLoggedIn = true
             isProfileLoggedIn = false
-            user = authUser
+            user = auth.currentUser
         }
     }
 

@@ -161,6 +161,12 @@ Regla común: los 59 tests sin tocar (salvo la Fase 4) y compilando `WatchTFM` y
     - **Test que lo captura**: Ninguno.
     - **Fix propuesto**: codificar con `.urlPathAllowed` quitando `/` y `?`.
 
+17. **`fetchTasks` ignora el código HTTP: un error de auth vacía la lista** *(encontrado por los tests de servicios)*
+    - **Ubicación**: `ViewModels/TaskService.swift` (`fetchTasks`)
+    - **Detalle**: con token caducado o reglas denegadas, Firebase responde 401 con `{"error": "..."}`. Se parsea como diccionario, la entrada `error` se descarta por inválida y llega `.loaded([])`, que sustituye las tareas que había en local. Además, un usuario sin tareas (body `null`) da `.parseFailed` en lugar de una lista vacía.
+    - **Test que lo captura**: `FirebaseTaskServiceTests.testFetchDoesNotCheckHTTPStatus`, `testFetchNullBodyIsParseFailed`.
+    - **Fix propuesto**: comprobar 2xx antes de parsear (si no, `.requestFailed`) y tratar `null` como `.loaded([])`.
+
 **Otros avisos de /code-review (no son bugs de la app):**
 - `TestHelpers.ensureSignedOut()` cierra la sesión real de Firebase del simulador y desactiva Face ID en `UserDefaults.standard`. Ahora se puede evitar inyectando un `AuthServiceProtocol` falso y `UserDefaults(suiteName:)`.
 - El commit de los tests (`4c71e93`) actualizó `Package.resolved`: firebase-ios-sdk 10.10 → 10.29 y formato v3, que requiere Xcode 15.3+.

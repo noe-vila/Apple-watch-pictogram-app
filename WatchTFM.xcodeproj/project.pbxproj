@@ -60,6 +60,14 @@
 		7E57000000000000000000CA /* TaskViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E5700000000000000000066 /* TaskViewModelTests.swift */; };
 		7E57000000000000000000CB /* TimePercentageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E5700000000000000000067 /* TimePercentageTests.swift */; };
 		7E57000000000000000000CC /* LoginViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E5700000000000000000068 /* LoginViewModelTests.swift */; };
+		7E57000000000000000000D0 /* MockAuthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E5700000000000000000070 /* MockAuthService.swift */; };
+		7E57000000000000000000D1 /* MockTaskService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E5700000000000000000071 /* MockTaskService.swift */; };
+		7E57000000000000000000D2 /* MockPictogramService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E5700000000000000000072 /* MockPictogramService.swift */; };
+		7E57000000000000000000D3 /* StubURLProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E5700000000000000000073 /* StubURLProtocol.swift */; };
+		7E57000000000000000000D4 /* FirebaseTaskServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E5700000000000000000074 /* FirebaseTaskServiceTests.swift */; };
+		7E57000000000000000000D5 /* TaskViewModelServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E5700000000000000000075 /* TaskViewModelServiceTests.swift */; };
+		7E57000000000000000000D6 /* LoginViewModelAuthTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E5700000000000000000076 /* LoginViewModelAuthTests.swift */; };
+		7E57000000000000000000D7 /* SearchViewModelServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E5700000000000000000077 /* SearchViewModelServiceTests.swift */; };
 		7E57000000000000000000CD /* SearchViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E5700000000000000000069 /* SearchViewModelTests.swift */; };
 /* End PBXBuildFile section */
 
@@ -140,6 +148,14 @@
 		7E5700000000000000000066 /* TaskViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskViewModelTests.swift; sourceTree = "<group>"; };
 		7E5700000000000000000067 /* TimePercentageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimePercentageTests.swift; sourceTree = "<group>"; };
 		7E5700000000000000000068 /* LoginViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginViewModelTests.swift; sourceTree = "<group>"; };
+		7E5700000000000000000070 /* MockAuthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MockAuthService.swift; sourceTree = "<group>"; };
+		7E5700000000000000000071 /* MockTaskService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MockTaskService.swift; sourceTree = "<group>"; };
+		7E5700000000000000000072 /* MockPictogramService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MockPictogramService.swift; sourceTree = "<group>"; };
+		7E5700000000000000000073 /* StubURLProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StubURLProtocol.swift; sourceTree = "<group>"; };
+		7E5700000000000000000074 /* FirebaseTaskServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirebaseTaskServiceTests.swift; sourceTree = "<group>"; };
+		7E5700000000000000000075 /* TaskViewModelServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskViewModelServiceTests.swift; sourceTree = "<group>"; };
+		7E5700000000000000000076 /* LoginViewModelAuthTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginViewModelAuthTests.swift; sourceTree = "<group>"; };
+		7E5700000000000000000077 /* SearchViewModelServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchViewModelServiceTests.swift; sourceTree = "<group>"; };
 		7E5700000000000000000069 /* SearchViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchViewModelTests.swift; sourceTree = "<group>"; };
 		7E5700000000000000000001 /* WatchTFMTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = WatchTFMTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -320,8 +336,24 @@
 				7E5700000000000000000067 /* TimePercentageTests.swift */,
 				7E5700000000000000000068 /* LoginViewModelTests.swift */,
 				7E5700000000000000000069 /* SearchViewModelTests.swift */,
+				7E5700000000000000000010 /* Mocks */,
+				7E5700000000000000000074 /* FirebaseTaskServiceTests.swift */,
+				7E5700000000000000000075 /* TaskViewModelServiceTests.swift */,
+				7E5700000000000000000076 /* LoginViewModelAuthTests.swift */,
+				7E5700000000000000000077 /* SearchViewModelServiceTests.swift */,
 			);
 			path = WatchTFMTests;
+			sourceTree = "<group>";
+		};
+		7E5700000000000000000010 /* Mocks */ = {
+			isa = PBXGroup;
+			children = (
+				7E5700000000000000000070 /* MockAuthService.swift */,
+				7E5700000000000000000071 /* MockTaskService.swift */,
+				7E5700000000000000000072 /* MockPictogramService.swift */,
+				7E5700000000000000000073 /* StubURLProtocol.swift */,
+			);
+			path = Mocks;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -525,6 +557,14 @@
 				7E57000000000000000000CB /* TimePercentageTests.swift in Sources */,
 				7E57000000000000000000CC /* LoginViewModelTests.swift in Sources */,
 				7E57000000000000000000CD /* SearchViewModelTests.swift in Sources */,
+				7E57000000000000000000D0 /* MockAuthService.swift in Sources */,
+				7E57000000000000000000D1 /* MockTaskService.swift in Sources */,
+				7E57000000000000000000D2 /* MockPictogramService.swift in Sources */,
+				7E57000000000000000000D3 /* StubURLProtocol.swift in Sources */,
+				7E57000000000000000000D4 /* FirebaseTaskServiceTests.swift in Sources */,
+				7E57000000000000000000D5 /* TaskViewModelServiceTests.swift in Sources */,
+				7E57000000000000000000D6 /* LoginViewModelAuthTests.swift in Sources */,
+				7E57000000000000000000D7 /* SearchViewModelServiceTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

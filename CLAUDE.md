@@ -17,7 +17,7 @@ xcodebuild -scheme WatchTFM -destination "platform=iOS Simulator,name=iPhone 17"
 # Build the watch app (no watch simulator is installed on this machine; use the generic destination)
 xcodebuild -scheme "WatchTFM Watch App" -destination "generic/platform=watchOS Simulator" build
 
-# Run all tests (XCTest, hosted in the iOS app) — 59 characterization tests
+# Run all tests (XCTest, hosted in the iOS app) — 123 tests
 xcodebuild test -scheme WatchTFM -destination "platform=iOS Simulator,name=iPhone 17"
 
 # Single test
@@ -29,7 +29,12 @@ After any change, build **both** schemes: shared files compile into the watch ta
 
 ## Tests are characterization tests
 
-`WatchTFMTests/` pins the *current* behavior, including known bugs (e.g. inclusive overlap check, `faceIDProfileLogin` writing `isLoggedIn`, `taskTodayDone` not encoded). Don't "fix" behavior a test asserts; known bugs are listed in `REFACTOR_PLAN.md` section 3 for the owner to decide. Tests run with no Firebase session (`TestHelpers.ensureSignedOut`), so network paths are not covered — review those diffs by hand. They use the real `UserDefaults.standard` and default-constructed view models (no mocks yet; the services below make mocks possible).
+`WatchTFMTests/` pins the *current* behavior, including known bugs (tests named `…KnownBug<N>…`, numbered as in `REFACTOR_PLAN.md` section 3). Don't "fix" behavior a test asserts; fixing a listed bug is a deliberate change that updates its test.
+- The original 59 (`TaskModelTests`, `TaskViewModelTests`, `TimePercentageTests`, `LoginViewModelTests`, `SearchViewModelTests`) use default-constructed view models, real `UserDefaults.standard`, and `TestHelpers.ensureSignedOut()` (which signs the simulator out of Firebase).
+- The service-level suites (`FirebaseTaskServiceTests`, `TaskViewModelServiceTests`, `LoginViewModelAuthTests`, `SearchViewModelServiceTests`) use `WatchTFMTests/Mocks/` (`MockAuthService`, `MockTaskService`, `MockPictogramService`, `StubURLProtocol`) and `UserDefaults(suiteName:)` — no network, no Firebase session. Write new tests this way.
+- New test files must be added to the `WatchTFMTests` target in `project.pbxproj` by hand.
+
+CI: `.github/workflows/ci.yml` runs the tests and the watch build on push/PR to `develop`/`main`.
 
 ## Architecture
 
@@ -37,7 +42,7 @@ Two app targets share code by dual target membership (no shared framework): `Mod
 
 `project.pbxproj` is the classic format (no synchronized folders): adding/removing/renaming a file means editing PBXFileReference, PBXBuildFile (one per target), PBXGroup and the Sources phase by hand.
 
-**MVVM with injected services.** View models are plain `ObservableObject` classes (**not** `@MainActor`, no async/await) that take a service in `init` with a production default, so `TaskViewModel()` etc. work unchanged:
+**MVVM with injected services.** View models are plain `ObservableObject` classes (**not** `@MainActor`, no async/await) that take a service in `init` with a production default, so `TaskViewModel()` etc. work unchanged. Services take `URLSession`/base URL/image loader seams for tests:
 - `ViewModels/AuthService.swift` — `AuthServiceProtocol` / `FirebaseAuthService`: 1:1 wrappers over `Auth.auth()`; completions on Firebase's queue.
 - `ViewModels/TaskService.swift` — `TaskServiceProtocol` / `FirebaseTaskService`: Firebase Realtime Database via **raw REST** (`URLSession` against `…firebasedatabase.app/users/{uid}/taskItems…?auth={idToken}`), JSON via `JSONSerialization`. One private helper does user check → `getIDTokenForcingRefresh(true)` → URL. Success callbacks run **on the URLSession queue** (only `fetchTasks` results are dispatched to main); `TaskViewModel` mutates state there exactly as the original code did. `TaskFetchOutcome` distinguishes each failure branch because they affect `isLoading` differently (`.missingToken` leaves it `true` — preserved quirk).
 - `WatchTFM/ViewModel/PictogramService.swift` (iOS) — `ArasaacPictogramService`: search + sequential `Data(contentsOf:)` image downloads on a global queue; completion on main.

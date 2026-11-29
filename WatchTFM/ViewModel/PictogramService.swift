@@ -17,6 +17,15 @@ final class ArasaacPictogramService: PictogramServiceProtocol {
         let _id: Int
     }
 
+    private let session: URLSession
+    private let loadImageData: (URL) -> Data?
+
+    init(session: URLSession = .shared,
+         loadImageData: @escaping (URL) -> Data? = { try? Data(contentsOf: $0) }) {
+        self.session = session
+        self.loadImageData = loadImageData
+    }
+
     func searchURL(for text: String) -> URL? {
         guard let encodedText = text.lowercased().addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
               let url = URL(string: "https://api.arasaac.org/api/pictograms/es/search/\(encodedText)") else {
@@ -26,7 +35,7 @@ final class ArasaacPictogramService: PictogramServiceProtocol {
     }
 
     func fetchPictograms(at url: URL, completion: @escaping ([PictogramResult]?) -> Void) {
-        let dataTask = URLSession.shared.dataTask(with: url) { data, response, error in
+        let dataTask = session.dataTask(with: url) { data, response, error in
             guard let data = data else {
                 DispatchQueue.main.async {
                     completion(nil)
@@ -41,7 +50,7 @@ final class ArasaacPictogramService: PictogramServiceProtocol {
                     let pictogramResults = searchResults.compactMap { (pictogram: Pictogram) -> PictogramResult? in
                         guard let imageUrlString = self.getImageURLString(for: pictogram),
                               let url = URL(string: imageUrlString),
-                              let data = try? Data(contentsOf: url),
+                              let data = self.loadImageData(url),
                               let image = UIImage(data: data) else {
                             return nil
                         }

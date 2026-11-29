@@ -23,11 +23,17 @@ protocol TaskServiceProtocol {
 }
 
 final class FirebaseTaskService: TaskServiceProtocol {
-    let baseURL = "https://pictowatch-95035-default-rtdb.europe-west1.firebasedatabase.app"
+    static let defaultBaseURL = "https://pictowatch-95035-default-rtdb.europe-west1.firebasedatabase.app"
+    let baseURL: String
     private let auth: AuthServiceProtocol
+    private let session: URLSession
 
-    init(auth: AuthServiceProtocol = FirebaseAuthService()) {
+    init(auth: AuthServiceProtocol = FirebaseAuthService(),
+         session: URLSession = .shared,
+         baseURL: String = FirebaseTaskService.defaultBaseURL) {
         self.auth = auth
+        self.session = session
+        self.baseURL = baseURL
     }
 
     /// Reproduce el flujo común: comprobar usuario, refrescar el token y construir la URL
@@ -37,7 +43,7 @@ final class FirebaseTaskService: TaskServiceProtocol {
                                onTokenError: @escaping () -> Void = {},
                                onMissingToken: @escaping () -> Void = {},
                                then: @escaping (URL) -> Void) {
-        guard auth.currentUser != nil else {
+        guard auth.currentUserID != nil else {
             print("User not authenticated.")
             onNotAuthenticated()
             return
@@ -74,7 +80,7 @@ final class FirebaseTaskService: TaskServiceProtocol {
             let jsonData = try? JSONSerialization.data(withJSONObject: taskData)
             request.httpBody = jsonData
 
-            let dataTask = URLSession.shared.dataTask(with: request) { (data, response, error) in
+            let dataTask = self.session.dataTask(with: request) { (data, response, error) in
                 if let error = error {
                     print("Error saving task: \(error)")
                     return
@@ -107,7 +113,7 @@ final class FirebaseTaskService: TaskServiceProtocol {
                 return
             }
 
-            let dataTask = URLSession.shared.dataTask(with: request) { (data, response, error) in
+            let dataTask = self.session.dataTask(with: request) { (data, response, error) in
                 if let error = error {
                     print("Error setting task as done: \(error)")
                     return
@@ -142,7 +148,7 @@ final class FirebaseTaskService: TaskServiceProtocol {
                 return
             }
 
-            let dataTask = URLSession.shared.dataTask(with: request) { (data, response, error) in
+            let dataTask = self.session.dataTask(with: request) { (data, response, error) in
                 if let error = error {
                     print("Error setting task as done: \(error)")
                     return
@@ -165,7 +171,7 @@ final class FirebaseTaskService: TaskServiceProtocol {
             var request = URLRequest(url: url)
             request.httpMethod = "DELETE"
 
-            let dataTask = URLSession.shared.dataTask(with: request) { (data, response, error) in
+            let dataTask = self.session.dataTask(with: request) { (data, response, error) in
                 if let error = error {
                     print("Error removing task with ID \(task.id): \(error)")
                     return
@@ -187,7 +193,7 @@ final class FirebaseTaskService: TaskServiceProtocol {
                       onNotAuthenticated: { completion(.notAuthenticated) },
                       onTokenError: { completion(.tokenError) },
                       onMissingToken: { completion(.missingToken) }) { url in
-            let dataTask = URLSession.shared.dataTask(with: url) { (data, response, error) in
+            let dataTask = self.session.dataTask(with: url) { (data, response, error) in
                 if let error = error {
                     print("Error loading tasks: \(error)")
                     completion(.requestFailed)
