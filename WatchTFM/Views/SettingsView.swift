@@ -80,8 +80,11 @@ struct SettingsView: View {
                 showCheckmark = true
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
                     showCheckmark = false
-                    showSettings = false
                     viewModel.firebaseLogout()
+                    // Si `signOut` falla, la hoja sigue abierta para que se vea su alerta.
+                    if !viewModel.isLoggedIn {
+                        showSettings = false
+                    }
                 }
             }) {
                 ZStack {

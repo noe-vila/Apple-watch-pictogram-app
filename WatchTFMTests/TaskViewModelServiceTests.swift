@@ -223,10 +223,10 @@ final class TaskViewModelServiceTests: XCTestCase {
         let new = task("Nueva", 8, 9, id: "local-uuid")
         vm.addTask(new)
         await vm.pendingSave?.value
-        await vm.setTaskDone(task: new)
+        await vm.completeTask(new, isSuccess: true)
         await vm.removeTask(new)
         XCTAssertEqual(service.savedTasks.map(\.id), ["local-uuid"])
-        XCTAssertEqual(service.markDoneCalls.map(\.taskID), ["local-uuid"])
+        XCTAssertEqual(service.completeCalls.map(\.taskID), ["local-uuid"])
         XCTAssertEqual(service.deletedIDs, ["local-uuid"])
         XCTAssertTrue(vm.getTaskItems().isEmpty)
     }
@@ -251,64 +251,94 @@ final class TaskViewModelServiceTests: XCTestCase {
                                                   "/users/uid-123/taskItems/local-uuid.json"])
     }
 
-    // MARK: - setTaskDone / finishTask
+    // MARK: - completeTask
 
-    func testSetTaskDoneMarksOnSuccessWithInjectedDate() async {
-        let t = task("A", 8, 9)
-        let vm = await loadedViewModel([t])
-        await vm.setTaskDone(task: t)
-        XCTAssertEqual(service.markDoneCalls.map(\.taskID), [t.id])
-        XCTAssertEqual(service.markDoneCalls.first?.date, now)
-        XCTAssertTrue(vm.getTaskItems()[0].taskTodayDone)
+    private func viewModel(_ tasks: [PictoTask], spy: SyncSpy) async -> TaskViewModel {
+        service.fetchResult = .success(tasks)
+        let vm = TaskViewModel(taskService: service, now: { [unowned self] in self.now }, syncNotifier: spy)
+        await vm.loadTasks()
+        return vm
+    }
+
+    func testCompleteTaskSuccessMarksDoneUpdatesStatsAndNotifiesOnce() async throws {
+        let spy = SyncSpy()
+        let t = task("A", 8, 9), u = task("B", 10, 11)
+        let vm = await viewModel([t, u], spy: spy)
+        await vm.completeTask(t, isSuccess: true)
+
+        XCTAssertEqual(service.completeCalls.count, 1, "Una sola petición atómica")
+        let call = try XCTUnwrap(service.completeCalls.first)
+        XCTAssertEqual(call.taskID, t.id)
+        XCTAssertTrue(call.isSuccess)
+        XCTAssertEqual(call.date, now)
+        XCTAssertGreaterThanOrEqual(call.progress, 0)
+        XCTAssertLessThanOrEqual(call.progress, 1)
+
+        XCTAssertEqual(vm.getTaskItems().map(\.taskTodayDone), [true, false])
+        let stats = vm.getTaskItems()[0].stats
+        XCTAssertEqual(stats.successCount, 1)
+        XCTAssertEqual(stats.failedCount, 0)
+        XCTAssertEqual(stats.progressSamples, [call.progress], "La misma muestra que se envía")
+        XCTAssertEqual(vm.getTaskItems()[1].stats, TaskStats(), "Las demás tareas no cambian")
+        XCTAssertEqual(spy.count, 1)
         XCTAssertNil(vm.error)
+        XCTAssertFalse(vm.isCompleting(t))
     }
 
-    func testSetTaskDoneFailureDoesNotMarkAndSetsError() async {
+    func testCompleteTaskNotAchievedCountsAsFailedAndStillMarksDone() async {
         let t = task("A", 8, 9)
         let vm = await loadedViewModel([t])
-        service.markDoneError = TaskServiceError.http(statusCode: 500)
-        await vm.setTaskDone(task: t)
+        await vm.completeTask(t, isSuccess: false)
+        XCTAssertEqual(service.completeCalls.map(\.isSuccess), [false])
+        XCTAssertTrue(vm.getTaskItems()[0].taskTodayDone)
+        XCTAssertEqual(vm.getTaskItems()[0].stats.successCount, 0)
+        XCTAssertEqual(vm.getTaskItems()[0].stats.failedCount, 1)
+        XCTAssertEqual(vm.getTaskItems()[0].stats.progressSamples.count, 1)
+    }
+
+    func testCompleteTaskFailureMarksNothingAndSetsError() async {
+        let spy = SyncSpy()
+        let t = task("A", 8, 9)
+        let vm = await viewModel([t], spy: spy)
+        service.completeError = URLError(.timedOut)
+        await vm.completeTask(t, isSuccess: true)
+        XCTAssertEqual(service.completeCalls.count, 1)
         XCTAssertFalse(vm.getTaskItems()[0].taskTodayDone)
-        XCTAssertEqual(vm.error?.message, "No se pudo marcar la tarea como hecha.")
+        XCTAssertEqual(vm.getTaskItems()[0].stats, TaskStats())
+        XCTAssertEqual(vm.error?.message, "No se pudo registrar el resultado de la tarea.")
+        XCTAssertEqual(spy.count, 0)
+        XCTAssertFalse(vm.isCompleting(t))
     }
 
-    func testFinishTaskMarksOnSuccessAndForwardsFlagAndProgress() async {
-        let t = task("A", 8, 9), u = task("B", 10, 11)
-        let vm = await loadedViewModel([t, u])
-        await vm.finishTask(task: u, isSuccess: false)
-        XCTAssertEqual(service.finishCalls.map(\.taskID), [u.id])
-        XCTAssertEqual(service.finishCalls.map(\.isSuccess), [false])
-        // También con isSuccess == false se marca como hecha hoy.
-        XCTAssertEqual(vm.getTaskItems().map(\.taskTodayDone), [false, true])
-        await vm.finishTask(task: t, isSuccess: true)
-        XCTAssertEqual(service.finishCalls.map(\.isSuccess), [false, true])
-        XCTAssertEqual(vm.getTaskItems().map(\.taskTodayDone), [true, true])
-        for call in service.finishCalls {
-            XCTAssertGreaterThanOrEqual(call.progress, 0)
-            XCTAssertLessThanOrEqual(call.progress, 1)
-        }
+    func testSecondCompleteWhileFirstIsInFlightDoesNothing() async {
+        let spy = SyncSpy()
+        let t = task("A", 8, 9)
+        let vm = await viewModel([t], spy: spy)
+        service.suspendCompletes = true
+        let first = Task { await vm.completeTask(t, isSuccess: true) }
+        await TestHelpers.waitUntil("complete en curso") { self.service.pendingCompleteCount == 1 }
+        XCTAssertTrue(vm.isCompleting(t))
+        XCTAssertEqual(vm.completingTaskIDs, [t.id])
+
+        await vm.completeTask(t, isSuccess: false)
+        XCTAssertEqual(service.completeCalls.count, 1, "El segundo registro no llega al servicio")
+
+        service.resumeCompletes()
+        await first.value
+        XCTAssertFalse(vm.isCompleting(t))
+        XCTAssertEqual(vm.getTaskItems()[0].stats.successCount, 1)
+        XCTAssertEqual(vm.getTaskItems()[0].stats.failedCount, 0)
+        XCTAssertEqual(spy.count, 1)
     }
 
-    func testFinishTaskUpdatesStatsLocally() async throws {
-        let t = task("A", 8, 9), u = task("B", 10, 11)
-        let vm = await loadedViewModel([t, u])
-        await vm.finishTask(task: t, isSuccess: true)
-        await vm.finishTask(task: t, isSuccess: false)
-        await vm.finishTask(task: t, isSuccess: true)
-        let stats = try XCTUnwrap(vm.getTaskItems().first { $0.id == t.id }).stats
-        XCTAssertEqual(stats.successCount, 2)
-        XCTAssertEqual(stats.failedCount, 1)
-        XCTAssertEqual(stats.helpCount, 0)
-        XCTAssertEqual(stats.progressSamples, service.finishCalls.map(\.progress), "Las mismas muestras que se envían")
-        XCTAssertEqual(vm.getTaskItems().first { $0.id == u.id }?.stats, TaskStats(), "Las demás tareas no cambian")
-    }
-
-    func testFinishTaskFailureDoesNotChangeStats() async {
+    func testCompleteTaskFindsTaskByIdEvenIfCopyDiffers() async {
         let t = task("A", 8, 9)
         let vm = await loadedViewModel([t])
-        service.finishError = URLError(.timedOut)
-        await vm.finishTask(task: t, isSuccess: true)
-        XCTAssertEqual(vm.getTaskItems()[0].stats, TaskStats())
+        var copy = t
+        copy.stats.successCount = 40
+        await vm.completeTask(copy, isSuccess: true)
+        XCTAssertTrue(vm.getTaskItems()[0].taskTodayDone)
+        XCTAssertEqual(vm.getTaskItems()[0].stats.successCount, 1, "Se incrementa el valor de la lista, no el de la copia")
     }
 
     // MARK: - requestHelp
@@ -356,24 +386,6 @@ final class TaskViewModelServiceTests: XCTestCase {
         XCTAssertEqual(vm.getTaskItems()[0].stats, TaskStats())
         XCTAssertEqual(vm.error?.message, "No se pudo registrar la ayuda.")
         XCTAssertEqual(spy.count, 0)
-    }
-
-    func testFinishTaskFailureDoesNotMarkAndSetsError() async {
-        let t = task("A", 8, 9)
-        let vm = await loadedViewModel([t])
-        service.finishError = URLError(.timedOut)
-        await vm.finishTask(task: t, isSuccess: true)
-        XCTAssertFalse(vm.getTaskItems()[0].taskTodayDone)
-        XCTAssertEqual(vm.error?.message, "No se pudo registrar el resultado de la tarea.")
-    }
-
-    func testSetTaskDoneFindsTaskByIdEvenIfCopyDiffers() async {
-        let t = task("A", 8, 9)
-        let vm = await loadedViewModel([t])
-        var copy = t
-        copy.taskTodayDone = true
-        await vm.setTaskDone(task: copy)
-        XCTAssertTrue(vm.getTaskItems()[0].taskTodayDone)
     }
 
     // MARK: - removeTask
@@ -490,8 +502,7 @@ final class TaskViewModelServiceTests: XCTestCase {
         }
         await vm.loadTasks()
         let loaded = try XCTUnwrap(vm.getTaskItems().first)
-        await vm.setTaskDone(task: loaded)
-        await vm.finishTask(task: loaded, isSuccess: true)
+        await vm.completeTask(loaded, isSuccess: true)
         await vm.removeTask(loaded)
         cancellable.cancel()
         XCTAssertTrue(vm.getTaskItems().isEmpty)
@@ -523,10 +534,10 @@ final class TaskViewModelServiceTests: XCTestCase {
         await vm.pendingSave?.value
         XCTAssertEqual(spy.count, 1)
 
-        await vm.setTaskDone(task: new)
+        await vm.completeTask(new, isSuccess: true)
         XCTAssertEqual(spy.count, 2)
 
-        await vm.finishTask(task: existing, isSuccess: true)
+        await vm.completeTask(existing, isSuccess: false)
         XCTAssertEqual(spy.count, 3)
 
         await vm.removeTask(new)
@@ -551,16 +562,213 @@ final class TaskViewModelServiceTests: XCTestCase {
         await vm.pendingSave?.value
         XCTAssertEqual(spy.count, 0)
 
-        service.markDoneError = MockError(message: "done")
-        await vm.setTaskDone(task: existing)
-        XCTAssertEqual(spy.count, 0)
-
-        service.finishError = MockError(message: "finish")
-        await vm.finishTask(task: existing, isSuccess: false)
+        service.completeError = MockError(message: "complete")
+        await vm.completeTask(existing, isSuccess: false)
         XCTAssertEqual(spy.count, 0)
 
         service.deleteError = MockError(message: "delete")
         await vm.removeTask(existing)
+        XCTAssertEqual(spy.count, 0)
+    }
+
+    func testSyncTokenIsReadFromPayload() {
+        XCTAssertEqual(WatchConnectivityManager.tasksChangedToken(in: ["tasksChangedAt": 1234.5]), 1234.5)
+        XCTAssertEqual(WatchConnectivityManager.tasksChangedToken(in: ["tasksChangedAt": 7]), 7)
+        XCTAssertNil(WatchConnectivityManager.tasksChangedToken(in: ["event": "tasksChanged"]))
+        XCTAssertNil(WatchConnectivityManager.tasksChangedToken(in: ["tasksChangedAt": "ayer"]))
+        XCTAssertNil(WatchConnectivityManager.tasksChangedToken(in: [:]))
+    }
+
+    func testSyncTokenIsHandledOnlyIfNewerThanTheLastOne() {
+        XCTAssertTrue(WatchConnectivityManager.shouldHandle(token: 100, lastHandled: nil))
+        XCTAssertTrue(WatchConnectivityManager.shouldHandle(token: 100.5, lastHandled: 100))
+        XCTAssertFalse(WatchConnectivityManager.shouldHandle(token: 100, lastHandled: 100),
+                       "El mismo cambio por el otro canal (contexto + mensaje) no recarga dos veces")
+        XCTAssertFalse(WatchConnectivityManager.shouldHandle(token: 99, lastHandled: 100),
+                       "Un contexto antiguo entregado tarde no recarga")
+    }
+
+    // MARK: - Época de sesión (reset durante operaciones en curso)
+
+    func testFailingSaveAfterResetPublishesNothing() async {
+        let spy = SyncSpy()
+        let vm = await viewModel([], spy: spy)
+        service.suspendSaves = true
+        service.saveError = MockError(message: "save")
+        XCTAssertEqual(vm.addTask(task("Nueva", 8, 9)), .added)
+        await TestHelpers.waitUntil("save en curso") { self.service.pendingSaveCount == 1 }
+
+        vm.reset()
+        service.resumeSaves()
+        await vm.pendingSave?.value
+        XCTAssertNil(vm.error, "Sin alerta en la pantalla de login")
+        XCTAssertTrue(vm.getTaskItems().isEmpty)
+        XCTAssertEqual(spy.count, 0)
+    }
+
+    func testSuccessfulSaveAfterResetDoesNotNotify() async {
+        let spy = SyncSpy()
+        let vm = await viewModel([], spy: spy)
+        service.suspendSaves = true
+        vm.addTask(task("Nueva", 8, 9))
+        await TestHelpers.waitUntil("save en curso") { self.service.pendingSaveCount == 1 }
+        vm.reset()
+        service.resumeSaves()
+        await vm.pendingSave?.value
+        XCTAssertTrue(vm.getTaskItems().isEmpty)
+        XCTAssertEqual(spy.count, 0)
+    }
+
+    func testResetBeforeTheSaveStartsAlsoDiscardsItsResult() async {
+        // La época se captura en `addTask`, no cuando empieza el `Task` del guardado.
+        let vm = await loadedViewModel([])
+        service.saveError = MockError(message: "save")
+        vm.addTask(task("Nueva", 8, 9))
+        vm.reset()
+        await vm.pendingSave?.value
+        XCTAssertNil(vm.error)
+        XCTAssertTrue(vm.getTaskItems().isEmpty)
+    }
+
+    func testCompleteAfterResetPublishesNothing() async {
+        let spy = SyncSpy()
+        let t = task("A", 8, 9)
+        let vm = await viewModel([t], spy: spy)
+        service.suspendCompletes = true
+        service.completeError = MockError(message: "complete")
+        let complete = Task { await vm.completeTask(t, isSuccess: true) }
+        await TestHelpers.waitUntil("complete en curso") { self.service.pendingCompleteCount == 1 }
+        vm.reset()
+        service.resumeCompletes()
+        await complete.value
+        XCTAssertNil(vm.error)
+        XCTAssertTrue(vm.getTaskItems().isEmpty)
+        XCTAssertFalse(vm.isCompleting(t))
+        XCTAssertEqual(spy.count, 0)
+    }
+
+    func testRemoveAfterResetPublishesNothing() async {
+        let spy = SyncSpy()
+        let a = task("A", 8, 9)
+        let vm = await viewModel([a], spy: spy)
+        service.suspendDeletes = true
+        service.deleteError = MockError(message: "delete")
+        let remove = Task { await vm.removeTask(a) }
+        await TestHelpers.waitUntil("delete en curso") { self.service.pendingDeleteCount == 1 }
+        vm.reset()
+        service.resumeDeletes()
+        await remove.value
+        XCTAssertNil(vm.error)
+        XCTAssertEqual(spy.count, 0)
+    }
+
+    func testRequestHelpAfterResetPublishesNothing() async {
+        // `recordHelp` no se suspende en el mock: el reset se hace desde el reloj inyectado,
+        // que `requestHelp` consulta después de capturar la época y antes de la llamada.
+        let spy = SyncSpy()
+        let t = task("A", 8, 9)
+        service.fetchResult = .success([t])
+        var resetOnNextNow = false
+        weak var weakVM: TaskViewModel?
+        let vm = TaskViewModel(taskService: service, now: { [unowned self] in
+            if resetOnNextNow {
+                resetOnNextNow = false
+                weakVM?.reset()
+            }
+            return self.now
+        }, syncNotifier: spy)
+        weakVM = vm
+        await vm.loadTasks()
+        service.recordHelpError = MockError(message: "help")
+        resetOnNextNow = true
+        await vm.requestHelp(task: t)
+        XCTAssertEqual(service.recordHelpCalls.count, 1)
+        XCTAssertTrue(vm.getTaskItems().isEmpty)
+        XCTAssertNil(vm.error)
+        XCTAssertEqual(spy.count, 0)
+    }
+
+    // MARK: - Carga con un alta optimista pendiente
+
+    func testLoadDuringPendingSaveKeepsTheOptimisticTask() async {
+        let existing = task("Existente", 10, 11)
+        let vm = await loadedViewModel([existing])
+        service.suspendSaves = true
+        let new = task("Nueva", 8, 9)
+        vm.addTask(new)
+        await TestHelpers.waitUntil("save en curso") { self.service.pendingSaveCount == 1 }
+
+        service.fetchResult = .success([])
+        await vm.loadTasks()
+        XCTAssertEqual(vm.getTaskItems().map(\.name), ["Nueva"], "La carga no pierde el alta pendiente")
+
+        service.fetchResult = .success([existing])
+        await vm.loadTasks()
+        XCTAssertEqual(vm.getTaskItems().map(\.name), ["Nueva", "Existente"], "Ordenada por hora de inicio")
+
+        service.resumeSaves()
+        await vm.pendingSave?.value
+        XCTAssertEqual(vm.getTaskItems().map(\.name), ["Nueva", "Existente"])
+        XCTAssertNil(vm.error)
+
+        // Con el guardado terminado ya no se añade: manda lo que devuelve el servidor.
+        await vm.loadTasks()
+        XCTAssertEqual(vm.getTaskItems().map(\.name), ["Existente"])
+    }
+
+    func testLoadDoesNotDuplicateAPendingTaskTheServerAlreadyReturns() async {
+        let vm = await loadedViewModel([])
+        service.suspendSaves = true
+        let new = task("Nueva", 8, 9)
+        vm.addTask(new)
+        await TestHelpers.waitUntil("save en curso") { self.service.pendingSaveCount == 1 }
+        service.fetchResult = .success([new])
+        await vm.loadTasks()
+        XCTAssertEqual(vm.getTaskItems().map(\.id), [new.id])
+        service.resumeSaves()
+        await vm.pendingSave?.value
+        XCTAssertEqual(vm.getTaskItems().map(\.id), [new.id])
+    }
+
+    func testLoadDuringPendingSaveThatFailsRemovesTheTask() async {
+        let vm = await loadedViewModel([])
+        service.suspendSaves = true
+        service.saveError = MockError(message: "save")
+        vm.addTask(task("Nueva", 8, 9))
+        await TestHelpers.waitUntil("save en curso") { self.service.pendingSaveCount == 1 }
+
+        service.fetchResult = .success([])
+        await vm.loadTasks()
+        XCTAssertEqual(vm.getTaskItems().map(\.name), ["Nueva"])
+
+        service.resumeSaves()
+        await vm.pendingSave?.value
+        XCTAssertTrue(vm.getTaskItems().isEmpty)
+        XCTAssertEqual(vm.error?.message, "No se pudo guardar la tarea. Se ha deshecho el cambio.")
+
+        await vm.loadTasks()
+        XCTAssertTrue(vm.getTaskItems().isEmpty, "Una tarea retirada no vuelve en la siguiente carga")
+    }
+
+    // MARK: - Borrado tras un guardado fallido
+
+    func testRemoveAfterFailedSaveSendsNoDeleteAndKeepsTheSaveError() async {
+        let spy = SyncSpy()
+        let vm = await viewModel([], spy: spy)
+        service.suspendSaves = true
+        service.saveError = MockError(message: "save")
+        let new = task("Nueva", 8, 9)
+        vm.addTask(new)
+        await TestHelpers.waitUntil("save en curso") { self.service.pendingSaveCount == 1 }
+
+        let remove = Task { await vm.removeTask(new) }
+        for _ in 0..<20 { await Task.yield() }
+        service.resumeSaves()
+        await remove.value
+
+        XCTAssertTrue(service.deletedIDs.isEmpty, "No hay nada que borrar en el servidor")
+        XCTAssertTrue(vm.getTaskItems().isEmpty)
+        XCTAssertEqual(vm.error?.message, "No se pudo guardar la tarea. Se ha deshecho el cambio.")
         XCTAssertEqual(spy.count, 0)
     }
 }

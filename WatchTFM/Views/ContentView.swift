@@ -71,6 +71,8 @@ struct ContentView: View {
                 await taskViewModel.loadTasks()
             } else {
                 taskViewModel.reset()
+                // Al volver a entrar, la app abre en Inicio y no en la pestaña de perfil bloqueada.
+                selectedTab = .home
             }
         }
         .alert(item: $taskViewModel.error) { error in

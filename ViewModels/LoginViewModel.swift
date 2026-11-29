@@ -34,6 +34,8 @@ final class LoginViewModel: ObservableObject {
     private let auth: AuthServiceProtocol
     private let defaults: UserDefaults
     private let credentials: CredentialStoring
+    /// Se incrementa al cerrar sesión: un verificador calculado para la sesión anterior no se guarda.
+    private var credentialEpoch = 0
 
     static let wrongPasswordMessage = "Contraseña incorrecta"
     static let logoutFailedMessage = "No se pudo cerrar sesión."
@@ -72,25 +74,27 @@ final class LoginViewModel: ObservableObject {
 
     func firebaseLogin() async -> Bool {
         let typed = password
+        let epoch = credentialEpoch
         do {
             try await auth.signIn(email: email, password: typed)
         } catch {
             self.error = LoginError(message: error.localizedDescription)
             return false
         }
-        await handleSuccessfulLogin(password: typed)
+        await handleSuccessfulLogin(password: typed, epoch: epoch)
         return true
     }
 
     func firebaseSignup() async -> Bool {
         let typed = password
+        let epoch = credentialEpoch
         do {
             try await auth.createUser(email: email, password: typed)
         } catch {
             self.error = LoginError(message: error.localizedDescription)
             return false
         }
-        await handleSuccessfulLogin(password: typed)
+        await handleSuccessfulLogin(password: typed, epoch: epoch)
         return true
     }
 
@@ -99,8 +103,8 @@ final class LoginViewModel: ObservableObject {
         try await auth.sendPasswordReset(email: email)
     }
 
-    private func handleSuccessfulLogin(password typed: String) async {
-        await storeVerifier(for: typed)
+    private func handleSuccessfulLogin(password typed: String, epoch: Int) async {
+        await storeVerifier(for: typed, epoch: epoch)
         password = ""
         isLoggedIn = true
         isProfileLoggedIn = false
@@ -115,6 +119,7 @@ final class LoginViewModel: ObservableObject {
             self.error = LoginError(message: Self.logoutFailedMessage)
             return
         }
+        credentialEpoch += 1
         isLoggedIn = false
         isProfileLoggedIn = false
         defaults.set(isProfileLoggedIn, forKey: DefaultsKey.isProfileLoggedIn)
@@ -126,13 +131,14 @@ final class LoginViewModel: ObservableObject {
 
     @discardableResult
     func changePassword(newPassword: String) async -> Bool {
+        let epoch = credentialEpoch
         do {
             try await auth.updatePassword(to: newPassword)
         } catch {
             self.error = LoginError(message: error.localizedDescription)
             return false
         }
-        await storeVerifier(for: newPassword)
+        await storeVerifier(for: newPassword, epoch: epoch)
         password = ""
         error = nil
         return true
@@ -149,6 +155,7 @@ final class LoginViewModel: ObservableObject {
     /// sesión es anterior a la migración) reautentica con Firebase y guarda el verificador.
     func profileLogin() async {
         let typed = password
+        let epoch = credentialEpoch
         if let verifier = credentials.loadVerifier() {
             if await Self.verify(typed, with: verifier) {
                 unlockProfile()
@@ -166,7 +173,7 @@ final class LoginViewModel: ObservableObject {
                                     : Self.wrongPasswordMessage)
             return
         }
-        await storeVerifier(for: typed)
+        await storeVerifier(for: typed, epoch: epoch)
         unlockProfile()
     }
 
@@ -185,10 +192,13 @@ final class LoginViewModel: ObservableObject {
     // MARK: - Verificador
 
     /// Los errores del Keychain no bloquean el login: sin verificador, `profileLogin` reautentica.
-    private func storeVerifier(for password: String) async {
+    /// `epoch` es el `credentialEpoch` del inicio de la operación: si entretanto se ha cerrado
+    /// sesión (y borrado las credenciales), el verificador se descarta.
+    private func storeVerifier(for password: String, epoch: Int) async {
         let verifier = await Task.detached(priority: .userInitiated) {
             PasswordVerifier.make(password: password)
         }.value
+        guard epoch == credentialEpoch else { return }
         do {
             try credentials.save(verifier)
         } catch {

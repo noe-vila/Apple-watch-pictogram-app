@@ -150,6 +150,54 @@ final class SearchViewModelServiceTests: XCTestCase {
         XCTAssertFalse(vm.isSearching)
         XCTAssertEqual(vm.searchResults.map(\.id), [2])
     }
+
+    func testSearchAssignsItsGenerationWhenLaunchedNotWhenItStarts() {
+        let vm = SearchViewModel(service: service)
+        vm.searchText = "pan"
+        XCTAssertEqual(vm.searchGeneration, 0)
+        vm.search()
+        XCTAssertEqual(vm.searchGeneration, 1, "Asignada de forma síncrona en search()")
+        vm.search()
+        XCTAssertEqual(vm.searchGeneration, 2)
+    }
+
+    func testStaleSearchStartingAfterANewerEmptySearchDoesNotLeaveIsSearchingStuck() async {
+        // Reproducción determinista: la búsqueda "pan" se lanzó (generación 1) pero su Task
+        // empieza a ejecutarse después de que una búsqueda vacía más reciente ya terminó.
+        let vm = SearchViewModel(service: service)
+        vm.searchText = "pan"
+        vm.search()
+        let staleTask = vm.currentSearch
+        let staleGeneration = vm.searchGeneration
+
+        service.urlToReturn = nil
+        await vm.performSearch(for: "")
+        XCTAssertFalse(vm.isSearching)
+
+        service.urlToReturn = URL(string: "https://example.test/search/pan")
+        await vm.runSearch(for: "pan", generation: staleGeneration)
+        XCTAssertFalse(vm.isSearching, "La búsqueda superada no vuelve a encender isSearching")
+        XCTAssertTrue(service.searchTexts.isEmpty, "Ni siquiera llega al servicio")
+
+        await staleTask?.value
+        XCTAssertFalse(vm.isSearching)
+        XCTAssertTrue(service.searchTexts.isEmpty)
+        XCTAssertFalse(vm.hasSearched)
+    }
+
+    func testCancelledLatestSearchTurnsOffIsSearching() async {
+        let vm = SearchViewModel(service: service)
+        service.suspendSearches = true
+        vm.searchText = "pan"
+        vm.search()
+        let task = vm.currentSearch
+        await TestHelpers.waitUntil("búsqueda suspendida") { self.service.pendingSearchCount == 1 }
+        XCTAssertTrue(vm.isSearching)
+        task?.cancel()
+        service.resumeNextSearch(with: .failure(CancellationError()))
+        await task?.value
+        XCTAssertFalse(vm.isSearching, "Sin búsqueda más reciente, isSearching se apaga")
+    }
 }
 
 /// Tests de `ArasaacPictogramService` con `StubURLProtocol` (sin red).

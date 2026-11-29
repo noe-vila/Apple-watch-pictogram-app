@@ -20,8 +20,9 @@ protocol TaskServiceProtocol {
     func fetchTasks() async throws -> [PictoTask]
     /// Crea o sobrescribe el nodo `/taskItems/{task.id}`: el id local es la clave de Firebase.
     func save(_ task: PictoTask) async throws
-    func markDone(taskID: String, at date: Date) async throws
-    func finish(taskID: String, isSuccess: Bool, progress: Double) async throws
+    /// Registra el resultado de la tarea en una única actualización multi-ruta (atómica):
+    /// `lastTimeTaskDone` y una entrada nueva en `success` o `failed` con el progreso.
+    func complete(taskID: String, isSuccess: Bool, progress: Double, at date: Date) async throws
     /// Registra una consulta de la ayuda en `/taskItems/{taskID}/help`.
     func recordHelp(taskID: String, at date: Date) async throws
     func delete(taskID: String) async throws
@@ -69,15 +70,15 @@ final class FirebaseTaskService: TaskServiceProtocol {
         _ = try await send("PUT", path: { "/users/\($0)/taskItems/\(task.id).json" }, body: body)
     }
 
-    func markDone(taskID: String, at date: Date) async throws {
-        let body: [String: Any] = ["lastTimeTaskDone": date.timeIntervalSince1970]
-        _ = try await send("PATCH", path: { "/users/\($0)/taskItems/\(taskID).json" }, body: body)
-    }
-
-    func finish(taskID: String, isSuccess: Bool, progress: Double) async throws {
+    /// `PATCH` sobre el nodo de la tarea: las claves con "/" son rutas relativas al nodo
+    /// (actualización multi-ruta de la API REST), así que o se escriben las dos o ninguna.
+    func complete(taskID: String, isSuccess: Bool, progress: Double, at date: Date) async throws {
         let node = isSuccess ? "success" : "failed"
-        let body: [String: Any] = [UUID().uuidString: progress]
-        _ = try await send("PATCH", path: { "/users/\($0)/taskItems/\(taskID)/\(node).json" }, body: body)
+        let body: [String: Any] = [
+            "lastTimeTaskDone": date.timeIntervalSince1970,
+            "\(node)/\(UUID().uuidString)": progress
+        ]
+        _ = try await send("PATCH", path: { "/users/\($0)/taskItems/\(taskID).json" }, body: body)
     }
 
     func recordHelp(taskID: String, at date: Date) async throws {

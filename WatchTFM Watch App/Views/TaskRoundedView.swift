@@ -46,13 +46,11 @@ struct TaskRoundedView: View {
     //MARK: View Body
     var body: some View {
         // El progreso se deriva en cada tick: avanza con el tiempo y refleja "hecha" al instante.
-        TimelineView(.periodic(from: .now, by: 30)) { _ in
+        TimelineView(.everyMinute) { _ in
             let progress = task.taskTodayDone ? 1 : calculateTimePercentage(initial: task.startDate, end: task.endDate)
             ZStack {
                 FrontCoinView(task: task, degree: backDegree, progress: progress)
-                    .accessibilityHidden(isFlipped)
                 BackCoinView(task: task, degree: frontDegree, progress: progress)
-                    .accessibilityHidden(!isFlipped)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
             .onTapGesture {
@@ -86,7 +84,6 @@ struct FrontCoinView: View {
                 .scaledToFill()
                 .padding(.all)
                 .clipShape(Circle())
-                .accessibilityLabel(task.name)
             ProgressRing(color: Color(task.uiAvgColor), progress: progress)
         }
         .scaledToFill()

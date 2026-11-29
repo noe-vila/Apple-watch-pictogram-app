@@ -17,9 +17,14 @@ struct TaskView: View {
             .onLongPressGesture(minimumDuration: 1) {
                 presentActionsIfAllowed()
             }
-            // Con VoiceOver la pulsación larga no es practicable: acción equivalente.
-            .accessibilityAction(named: "Acciones") {
-                presentActionsIfAllowed()
+            // Con VoiceOver la pulsación larga no es practicable: acción equivalente,
+            // ofrecida solo cuando de verdad abre las acciones.
+            .accessibilityActions {
+                if canPresentActions {
+                    Button("Acciones") {
+                        presentActionsIfAllowed()
+                    }
+                }
             }
             .sheet(isPresented: $shouldPresentActions) {
                 NavigationStack {
@@ -28,9 +33,16 @@ struct TaskView: View {
             }
     }
 
-    /// Solo la tarea en curso (comparada por id) y si aún no se ha registrado hoy.
+    /// Solo la tarea en curso (comparada por id), si aún no se ha registrado hoy y si no hay
+    /// un registro de su resultado en curso.
+    private var canPresentActions: Bool {
+        task.id == taskViewModel.getCurrentTask()?.id
+            && !task.taskTodayDone
+            && !taskViewModel.isCompleting(task)
+    }
+
     private func presentActionsIfAllowed() {
-        if task.id == taskViewModel.getCurrentTask()?.id && !task.taskTodayDone {
+        if canPresentActions {
             shouldPresentActions = true
         }
     }

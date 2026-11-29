@@ -58,10 +58,8 @@ struct ActionsView: View {
 
     private func finish(isSuccess: Bool) {
         let task = task
-        Task {
-            await taskViewModel.finishTask(task: task, isSuccess: isSuccess)
-            await taskViewModel.setTaskDone(task: task)
-        }
+        // Una sola petición atómica; mientras dura, `TaskView` no deja volver a abrir las acciones.
+        Task { await taskViewModel.completeTask(task, isSuccess: isSuccess) }
         isPresented = false
     }
 

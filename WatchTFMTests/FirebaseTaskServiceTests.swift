@@ -58,14 +58,13 @@ final class FirebaseTaskServiceTests: XCTestCase {
         await assertThrows(operation, "\(expected)", file: file, line: line) { ($0 as? TaskServiceError) == expected }
     }
 
-    /// Las seis operaciones del servicio, para comprobar comportamientos comunes.
+    /// Las cinco operaciones del servicio, para comprobar comportamientos comunes.
     private var allOperations: [(name: String, run: () async throws -> Void)] {
         let task = makeTask()
         return [
             ("fetch", { _ = try await self.service.fetchTasks() }),
             ("save", { try await self.service.save(task) }),
-            ("markDone", { try await self.service.markDone(taskID: task.id, at: Date()) }),
-            ("finish", { try await self.service.finish(taskID: task.id, isSuccess: true, progress: 0.5) }),
+            ("complete", { try await self.service.complete(taskID: task.id, isSuccess: true, progress: 0.5, at: Date()) }),
             ("recordHelp", { try await self.service.recordHelp(taskID: task.id, at: Date()) }),
             ("delete", { try await self.service.delete(taskID: task.id) })
         ]
@@ -172,43 +171,55 @@ final class FirebaseTaskServiceTests: XCTestCase {
         XCTAssertEqual(tasks.first?.name, "Desayuno")
     }
 
-    // MARK: - markDone
+    // MARK: - complete
 
-    func testMarkDonePatchesLastTimeTaskDoneOnTheTaskNode() async throws {
+    func testCompleteSuccessIsOneMultiPathPatchOnTheTaskNode() async throws {
         let date = Date(timeIntervalSince1970: 1_700_000_000)
-        try await service.markDone(taskID: "task-1", at: date)
+        try await service.complete(taskID: "task-1", isSuccess: true, progress: 0.25, at: date)
+        let request = try singleRequest()
+        // El nodo de la tarea, sin "/.json" final: las rutas van dentro del cuerpo.
+        XCTAssertEqual(request.url.absoluteString, base + "/users/uid-123/taskItems/task-1.json?auth=token-abc")
+        XCTAssertEqual(request.method, "PATCH")
+        try assertCompletionBody(request, node: "success", progress: 0.25, date: 1_700_000_000)
+    }
+
+    func testCompleteFailurePatchesAnEntryUnderFailed() async throws {
+        let date = Date(timeIntervalSince1970: 1_700_000_500)
+        try await service.complete(taskID: "task-1", isSuccess: false, progress: 1, at: date)
         let request = try singleRequest()
         XCTAssertEqual(request.url.absoluteString, base + "/users/uid-123/taskItems/task-1.json?auth=token-abc")
         XCTAssertEqual(request.method, "PATCH")
+        try assertCompletionBody(request, node: "failed", progress: 1, date: 1_700_000_500)
+    }
+
+    func testCompleteUsesANewResultKeyEachTime() async throws {
+        try await service.complete(taskID: "task-1", isSuccess: true, progress: 0.5, at: Date())
+        try await service.complete(taskID: "task-1", isSuccess: true, progress: 0.5, at: Date())
+        let keys = try StubURLProtocol.recordedRequests.map { try XCTUnwrap($0.jsonBody().keys.first { $0.hasPrefix("success/") }) }
+        XCTAssertEqual(keys.count, 2)
+        XCTAssertNotEqual(keys[0], keys[1])
+    }
+
+    func testCompleteNon2xxThrows() async {
+        StubURLProtocol.handler = { _ in .json("{}", status: 500) }
+        await assertThrows(.http(statusCode: 500)) {
+            try await self.service.complete(taskID: "task-1", isSuccess: true, progress: 0.5, at: Date())
+        }
+        XCTAssertEqual(StubURLProtocol.recordedRequests.count, 1, "Una sola petición, sin reintentos ni segunda escritura")
+    }
+
+    /// Exactamente dos claves: `lastTimeTaskDone` y `<node>/<UUID nuevo>` con el progreso.
+    private func assertCompletionBody(_ request: StubURLProtocol.RecordedRequest, node: String,
+                                      progress: Double, date: TimeInterval) throws {
         let body = try request.jsonBody()
-        XCTAssertEqual(Array(body.keys), ["lastTimeTaskDone"])
-        XCTAssertEqual(body["lastTimeTaskDone"] as? Double, 1_700_000_000)
-    }
-
-    // MARK: - finish
-
-    func testFinishSuccessPatchesOneProgressEntryUnderSuccess() async throws {
-        try await service.finish(taskID: "task-1", isSuccess: true, progress: 0.25)
-        let request = try singleRequest()
-        XCTAssertEqual(request.url.absoluteString, base + "/users/uid-123/taskItems/task-1/success.json?auth=token-abc")
-        XCTAssertEqual(request.method, "PATCH")
-        try assertSingleProgressEntry(request, 0.25)
-    }
-
-    func testFinishFailurePatchesUnderFailed() async throws {
-        try await service.finish(taskID: "task-1", isSuccess: false, progress: 1)
-        let request = try singleRequest()
-        XCTAssertEqual(request.url.absoluteString, base + "/users/uid-123/taskItems/task-1/failed.json?auth=token-abc")
-        XCTAssertEqual(request.method, "PATCH")
-        try assertSingleProgressEntry(request, 1)
-    }
-
-    private func assertSingleProgressEntry(_ request: StubURLProtocol.RecordedRequest, _ expected: Double) throws {
-        let body = try request.jsonBody()
-        XCTAssertEqual(body.count, 1)
-        let key = try XCTUnwrap(body.keys.first)
-        XCTAssertNotNil(UUID(uuidString: key), "La clave es un UUID nuevo: \(key)")
-        XCTAssertEqual(body[key] as? Double, expected)
+        XCTAssertEqual(body.count, 2, "Cuerpo: \(body)")
+        XCTAssertEqual(body["lastTimeTaskDone"] as? Double, date)
+        let resultKey = try XCTUnwrap(body.keys.first { $0 != "lastTimeTaskDone" })
+        let parts = resultKey.split(separator: "/", omittingEmptySubsequences: false)
+        XCTAssertEqual(parts.count, 2, "Clave multi-ruta: \(resultKey)")
+        XCTAssertEqual(parts.first.map(String.init), node)
+        XCTAssertNotNil(UUID(uuidString: String(parts.last ?? "")), "La clave termina en un UUID nuevo: \(resultKey)")
+        XCTAssertEqual(body[resultKey] as? Double, progress)
     }
 
     // MARK: - recordHelp

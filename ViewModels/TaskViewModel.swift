@@ -25,11 +25,17 @@ final class TaskViewModel: ObservableObject {
     @Published private(set) var taskItems: [PictoTask] = []
     @Published private(set) var isLoading = false
     @Published var error: TaskError?
+    /// Tareas con `completeTask` en curso: evita registrar dos veces el mismo resultado.
+    @Published private(set) var completingTaskIDs: Set<String> = []
 
     /// Guardado en curso lanzado por el último `addTask`. Gancho para tests (`await vm.pendingSave?.value`).
     private(set) var pendingSave: Task<Void, Never>?
     /// Guardados en curso por id de tarea: `removeTask` espera al de su tarea para que el PUT llegue antes que el DELETE.
     private var pendingSaves: [String: Task<Void, Never>] = [:]
+    /// Tareas añadidas cuyo guardado sigue en curso: una carga que termine antes no las pierde.
+    private var pendingTasks: [String: PictoTask] = [:]
+    /// Se incrementa en `reset()`: las operaciones que terminan tras cerrar sesión no publican nada.
+    private var sessionEpoch = 0
     /// Cada `loadTasks` incrementa la generación; solo la carga más reciente publica datos o apaga `isLoading`.
     private var loadGeneration = 0
 
@@ -71,7 +77,7 @@ final class TaskViewModel: ObservableObject {
             let tasks = try await taskService.fetchTasks()
             // Carga cancelada (p. ej. logout) o superada por otra más reciente: no se tocan los datos.
             guard !Task.isCancelled, generation == loadGeneration else { return }
-            taskItems = tasks
+            taskItems = mergingPendingTasks(into: tasks)
         } catch TaskServiceError.notAuthenticated {
             guard generation == loadGeneration else { return }
             taskItems = []
@@ -84,8 +90,10 @@ final class TaskViewModel: ObservableObject {
     /// Vacía el estado local (al cerrar sesión).
     func reset() {
         loadGeneration += 1  // invalida cualquier carga en curso
+        sessionEpoch += 1    // y cualquier guardado, borrado o registro en curso
         isLoading = false
         taskItems = []
+        pendingTasks = [:]
         error = nil
     }
 
@@ -104,57 +112,90 @@ final class TaskViewModel: ObservableObject {
             return .overlaps(taskName: conflict.name)
         }
 
-        if let insertIndex = taskItems.firstIndex(where: { $0.startDate.timeOfDay() > start }) {
-            taskItems.insert(task, at: insertIndex)
-        } else {
-            taskItems.append(task)
-        }
+        Self.insertSorted(task, into: &taskItems)
 
-        let save = Task { await self.persist(task) }
+        // La época se captura aquí, no dentro del `Task`, que puede empezar después de un `reset()`.
+        let epoch = sessionEpoch
+        pendingTasks[task.id] = task
+        let save = Task { await self.persist(task, epoch: epoch) }
         pendingSave = save
         pendingSaves[task.id] = save
         return .added
     }
 
-    private func persist(_ task: PictoTask) async {
-        defer { pendingSaves[task.id] = nil }
+    private func persist(_ task: PictoTask, epoch: Int) async {
+        defer {
+            pendingSaves[task.id] = nil
+            pendingTasks[task.id] = nil
+        }
         do {
             try await taskService.save(task)
+            guard epoch == sessionEpoch else { return }
             syncNotifier?.notifyTasksChanged()
         } catch {
+            guard epoch == sessionEpoch else { return }
             taskItems.removeAll { $0.id == task.id }
             self.error = TaskError(message: "No se pudo guardar la tarea. Se ha deshecho el cambio.")
         }
     }
 
     func removeTask(_ task: PictoTask) async {
+        let epoch = sessionEpoch
         // Si la tarea se acaba de crear, que su PUT llegue antes que el DELETE.
-        await pendingSaves[task.id]?.value
+        if let save = pendingSaves[task.id] {
+            await save.value
+            guard epoch == sessionEpoch else { return }
+            // El guardado falló y la tarea ya se retiró: no hay nada que borrar y su error se conserva.
+            guard getTaskIndex(task: task) != nil else { return }
+        }
         do {
             try await taskService.delete(taskID: task.id)
+            guard epoch == sessionEpoch else { return }
             taskItems.removeAll { $0.id == task.id }
             syncNotifier?.notifyTasksChanged()
         } catch {
+            guard epoch == sessionEpoch else { return }
             self.error = TaskError(message: "No se pudo eliminar la tarea.")
+        }
+    }
+
+    /// Resultado de una carga más las tareas añadidas cuyo guardado aún no ha terminado.
+    private func mergingPendingTasks(into tasks: [PictoTask]) -> [PictoTask] {
+        var merged = tasks
+        let loadedIDs = Set(tasks.map(\.id))
+        let missing = pendingTasks.values
+            .filter { !loadedIDs.contains($0.id) }
+            .sorted { $0.startDate.timeOfDay() < $1.startDate.timeOfDay() }
+        for task in missing {
+            Self.insertSorted(task, into: &merged)
+        }
+        return merged
+    }
+
+    /// Inserta antes de la primera tarea que empieza más tarde (en hora del día).
+    private static func insertSorted(_ task: PictoTask, into items: inout [PictoTask]) {
+        let start = task.startDate.timeOfDay()
+        if let insertIndex = items.firstIndex(where: { $0.startDate.timeOfDay() > start }) {
+            items.insert(task, at: insertIndex)
+        } else {
+            items.append(task)
         }
     }
 
     // MARK: - Completar tareas
 
-    func setTaskDone(task: PictoTask) async {
-        do {
-            try await taskService.markDone(taskID: task.id, at: now())
-            markDoneLocally(task)
-            syncNotifier?.notifyTasksChanged()
-        } catch {
-            self.error = TaskError(message: "No se pudo marcar la tarea como hecha.")
-        }
-    }
+    /// Registra el resultado (hecha hoy + éxito/fallo con su progreso) en una sola petición
+    /// atómica. Mientras está en curso, otra llamada para la misma tarea no hace nada.
+    func completeTask(_ task: PictoTask, isSuccess: Bool) async {
+        guard !completingTaskIDs.contains(task.id) else { return }
+        completingTaskIDs.insert(task.id)
+        defer { completingTaskIDs.remove(task.id) }
 
-    func finishTask(task: PictoTask, isSuccess: Bool) async {
+        let epoch = sessionEpoch
         let progress = calculateTimePercentage(initial: task.startDate, end: task.endDate)
         do {
-            try await taskService.finish(taskID: task.id, isSuccess: isSuccess, progress: progress)
+            try await taskService.complete(taskID: task.id, isSuccess: isSuccess, progress: progress, at: now())
+            guard epoch == sessionEpoch else { return }
             markDoneLocally(task)
             updateStats(of: task) { stats in
                 if isSuccess { stats.successCount += 1 } else { stats.failedCount += 1 }
@@ -162,17 +203,25 @@ final class TaskViewModel: ObservableObject {
             }
             syncNotifier?.notifyTasksChanged()
         } catch {
+            guard epoch == sessionEpoch else { return }
             self.error = TaskError(message: "No se pudo registrar el resultado de la tarea.")
         }
     }
 
+    func isCompleting(_ task: PictoTask) -> Bool {
+        completingTaskIDs.contains(task.id)
+    }
+
     /// Registra una consulta de la ayuda (pantalla de calma del reloj).
     func requestHelp(task: PictoTask) async {
+        let epoch = sessionEpoch
         do {
             try await taskService.recordHelp(taskID: task.id, at: now())
+            guard epoch == sessionEpoch else { return }
             updateStats(of: task) { $0.helpCount += 1 }
             syncNotifier?.notifyTasksChanged()
         } catch {
+            guard epoch == sessionEpoch else { return }
             self.error = TaskError(message: "No se pudo registrar la ayuda.")
         }
     }

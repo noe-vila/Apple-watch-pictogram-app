@@ -249,12 +249,10 @@ final class TaskViewModelTests: XCTestCase {
         await vm.pendingSave?.value
         XCTAssertEqual(vm.getTaskItems(), [a])
 
-        service.markDoneError = TaskServiceError.notAuthenticated
-        service.finishError = TaskServiceError.notAuthenticated
+        service.completeError = TaskServiceError.notAuthenticated
         service.deleteError = TaskServiceError.notAuthenticated
-        await vm.setTaskDone(task: a)
-        await vm.finishTask(task: a, isSuccess: true)
-        await vm.finishTask(task: a, isSuccess: false)
+        await vm.completeTask(a, isSuccess: true)
+        await vm.completeTask(a, isSuccess: false)
         await vm.removeTask(a)
         XCTAssertEqual(vm.getTaskItems(), [a])
         XCTAssertFalse(vm.getTaskItems()[0].taskTodayDone)

@@ -22,6 +22,8 @@ final class MockAuthService: AuthServiceProtocol {
     var updatePasswordError: Error?
     var reauthenticateError: Error?
     var tokenResult: Result<String, Error> = .success("token-abc")
+    /// Con `true`, `updatePassword` se queda esperando hasta `resumeUpdatePassword()`.
+    var suspendUpdatePassword = false
 
     // Llamadas capturadas
     private(set) var signInCalls: [(email: String, password: String)] = []
@@ -31,6 +33,29 @@ final class MockAuthService: AuthServiceProtocol {
     private(set) var updatePasswordCalls: [String] = []
     private(set) var reauthenticateCalls: [String] = []
     private(set) var idTokenCallCount = 0
+
+    // `updatePassword` corre fuera del actor principal: las esperas se protegen con un lock.
+    private let lock = NSLock()
+    private var updatePasswordWaiters: [CheckedContinuation<Void, Never>] = []
+
+    var pendingUpdatePasswordCount: Int {
+        locked { updatePasswordWaiters.count }
+    }
+
+    func resumeUpdatePassword() {
+        let waiters = locked { () -> [CheckedContinuation<Void, Never>] in
+            let waiters = updatePasswordWaiters
+            updatePasswordWaiters = []
+            return waiters
+        }
+        waiters.forEach { $0.resume() }
+    }
+
+    private func locked<T>(_ body: () -> T) -> T {
+        lock.lock()
+        defer { lock.unlock() }
+        return body()
+    }
 
     init(currentUserID: String? = nil) {
         self.currentUserID = currentUserID
@@ -59,6 +84,11 @@ final class MockAuthService: AuthServiceProtocol {
     /// Igual que `FirebaseAuthService`: sin usuario lanza `AuthServiceError.notAuthenticated`.
     func updatePassword(to newPassword: String) async throws {
         updatePasswordCalls.append(newPassword)
+        if suspendUpdatePassword {
+            await withCheckedContinuation { continuation in
+                locked { updatePasswordWaiters.append(continuation) }
+            }
+        }
         guard currentUserID != nil else { throw AuthServiceError.notAuthenticated }
         if let updatePasswordError = updatePasswordError { throw updatePasswordError }
     }

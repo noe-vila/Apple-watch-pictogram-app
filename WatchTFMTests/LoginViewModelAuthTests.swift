@@ -250,6 +250,47 @@ final class LoginViewModelAuthTests: XCTestCase {
         XCTAssertEqual(vm.password, "escrita")
     }
 
+    func testLogoutDuringChangePasswordDoesNotStoreTheVerifierAfterDeletion() async {
+        auth.currentUserID = "uid-123"
+        auth.suspendUpdatePassword = true
+        let vm = makeViewModel()
+        let change = Task { await vm.changePassword(newPassword: "nueva-clave") }
+        await TestHelpers.waitUntil("updatePassword en curso") { self.auth.pendingUpdatePasswordCount == 1 }
+
+        vm.firebaseLogout()
+        XCTAssertEqual(credentials.deleteCallCount, 1)
+        auth.resumeUpdatePassword()
+        _ = await change.value
+
+        XCTAssertNil(credentials.verifier, "El verificador no se escribe después de borrar las credenciales")
+        XCTAssertEqual(credentials.saveCallCount, 0)
+        XCTAssertFalse(vm.isLoggedIn)
+    }
+
+    func testOperationsAfterALogoutStoreTheirVerifierNormally() async {
+        auth.currentUserID = "uid-123"
+        let vm = makeViewModel()
+        vm.firebaseLogout()
+        let changed = await vm.changePassword(newPassword: "otra-clave")
+        XCTAssertTrue(changed)
+        XCTAssertEqual(credentials.verifier?.matches("otra-clave"), true)
+    }
+
+    func testFailedLogoutDoesNotDiscardAnInFlightVerifier() async {
+        auth.currentUserID = "uid-123"
+        auth.suspendUpdatePassword = true
+        auth.signOutError = MockError(message: "sin red")
+        let vm = makeViewModel()
+        let change = Task { await vm.changePassword(newPassword: "nueva-clave") }
+        await TestHelpers.waitUntil("updatePassword en curso") { self.auth.pendingUpdatePasswordCount == 1 }
+
+        vm.firebaseLogout()
+        XCTAssertTrue(vm.isLoggedIn)
+        auth.resumeUpdatePassword()
+        _ = await change.value
+        XCTAssertEqual(credentials.verifier?.matches("nueva-clave"), true)
+    }
+
     // MARK: - profileLogin
 
     func testProfileLoginWithVerifierDoesNotCallFirebase() async {

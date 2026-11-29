@@ -32,7 +32,8 @@ final class SearchViewModel: ObservableObject {
     private(set) var currentSearch: Task<Void, Never>?
 
     private let service: PictogramServiceProtocol
-    private var searchGeneration = 0
+    /// Se asigna al lanzar cada búsqueda (no al empezar a ejecutarse): solo la más reciente publica.
+    private(set) var searchGeneration = 0
 
     init(service: PictogramServiceProtocol = ArasaacPictogramService()) {
         self.service = service
@@ -41,20 +42,32 @@ final class SearchViewModel: ObservableObject {
     func search() {
         currentSearch?.cancel()
         let text = searchText
+        let generation = nextGeneration()
         currentSearch = Task {
-            await self.performSearch(for: text)
+            await self.runSearch(for: text, generation: generation)
         }
     }
 
     func performSearch(for text: String) async {
+        await runSearch(for: text, generation: nextGeneration())
+    }
+
+    private func nextGeneration() -> Int {
         searchGeneration += 1
-        let generation = searchGeneration
+        return searchGeneration
+    }
+
+    /// Una búsqueda ya superada (o cancelada) antes de empezar no toca el estado.
+    func runSearch(for text: String, generation: Int) async {
+        guard generation == searchGeneration, !Task.isCancelled else { return }
+        defer {
+            if generation == searchGeneration { isSearching = false }
+        }
 
         guard service.searchURL(for: text) != nil else {
             searchResults = []
             hasSearched = false
             errorMessage = nil
-            isSearching = false
             return
         }
 
@@ -74,7 +87,5 @@ final class SearchViewModel: ObservableObject {
             hasSearched = true
             errorMessage = "No se pudieron cargar los pictogramas. Comprueba tu conexión."
         }
-
-        isSearching = false
     }
 }
