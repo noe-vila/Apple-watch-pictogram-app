@@ -57,6 +57,12 @@
 		DCEBD97A2A238BAC00ED16BA /* FirebaseAnalyticsWithoutAdIdSupport in Frameworks */ = {isa = PBXBuildFile; productRef = DCEBD9792A238BAC00ED16BA /* FirebaseAnalyticsWithoutAdIdSupport */; };
 		DCEBD97C2A238BAC00ED16BA /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = DCEBD97B2A238BAC00ED16BA /* FirebaseAuth */; };
 		DCEDF32A2A2937200039D79A /* TaskListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCEDF3292A2937200039D79A /* TaskListView.swift */; };
+		7E57000000000000000000C8 /* TestHelpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E5700000000000000000064 /* TestHelpers.swift */; };
+		7E57000000000000000000C9 /* TaskModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E5700000000000000000065 /* TaskModelTests.swift */; };
+		7E57000000000000000000CA /* TaskViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E5700000000000000000066 /* TaskViewModelTests.swift */; };
+		7E57000000000000000000CB /* TimePercentageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E5700000000000000000067 /* TimePercentageTests.swift */; };
+		7E57000000000000000000CC /* LoginViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E5700000000000000000068 /* LoginViewModelTests.swift */; };
+		7E57000000000000000000CD /* SearchViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E5700000000000000000069 /* SearchViewModelTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -66,6 +72,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = DC3012412A1A69BF008B5CA3;
 			remoteInfo = "WatchTFM Watch App";
+		};
+		7E5700000000000000000002 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = DC30122A2A1A69BD008B5CA3 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = DC3012312A1A69BD008B5CA3;
+			remoteInfo = WatchTFM;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -122,6 +135,13 @@
 		DCC033D72A21F45A00797A52 /* Task.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Task.swift; sourceTree = "<group>"; };
 		DCC340022A247D790097A8C5 /* WatchConnectivityManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchConnectivityManager.swift; sourceTree = "<group>"; };
 		DCEDF3292A2937200039D79A /* TaskListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskListView.swift; sourceTree = "<group>"; };
+		7E5700000000000000000064 /* TestHelpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestHelpers.swift; sourceTree = "<group>"; };
+		7E5700000000000000000065 /* TaskModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskModelTests.swift; sourceTree = "<group>"; };
+		7E5700000000000000000066 /* TaskViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskViewModelTests.swift; sourceTree = "<group>"; };
+		7E5700000000000000000067 /* TimePercentageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimePercentageTests.swift; sourceTree = "<group>"; };
+		7E5700000000000000000068 /* LoginViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginViewModelTests.swift; sourceTree = "<group>"; };
+		7E5700000000000000000069 /* SearchViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchViewModelTests.swift; sourceTree = "<group>"; };
+		7E5700000000000000000001 /* WatchTFMTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = WatchTFMTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -151,6 +171,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		7E5700000000000000000003 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -162,6 +189,7 @@
 				DCC033DA2A21F47B00797A52 /* Model */,
 				DC3012342A1A69BD008B5CA3 /* WatchTFM */,
 				DC3012462A1A69BF008B5CA3 /* WatchTFM Watch App */,
+				7E5700000000000000000004 /* WatchTFMTests */,
 				DC3012332A1A69BD008B5CA3 /* Products */,
 				DCEBD96F2A235C9A00ED16BA /* Frameworks */,
 			);
@@ -172,6 +200,7 @@
 			children = (
 				DC3012322A1A69BD008B5CA3 /* WatchTFM.app */,
 				DC3012422A1A69BF008B5CA3 /* WatchTFM Watch App.app */,
+				7E5700000000000000000001 /* WatchTFMTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -294,6 +323,19 @@
 			name = Frameworks;
 			sourceTree = "<group>";
 		};
+		7E5700000000000000000004 /* WatchTFMTests */ = {
+			isa = PBXGroup;
+			children = (
+				7E5700000000000000000064 /* TestHelpers.swift */,
+				7E5700000000000000000065 /* TaskModelTests.swift */,
+				7E5700000000000000000066 /* TaskViewModelTests.swift */,
+				7E5700000000000000000067 /* TimePercentageTests.swift */,
+				7E5700000000000000000068 /* LoginViewModelTests.swift */,
+				7E5700000000000000000069 /* SearchViewModelTests.swift */,
+			);
+			path = WatchTFMTests;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -349,6 +391,24 @@
 			productReference = DC3012422A1A69BF008B5CA3 /* WatchTFM Watch App.app */;
 			productType = "com.apple.product-type.application";
 		};
+		7E5700000000000000000005 /* WatchTFMTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7E570000000000000000000B /* Build configuration list for PBXNativeTarget "WatchTFMTests" */;
+			buildPhases = (
+				7E5700000000000000000007 /* Sources */,
+				7E5700000000000000000003 /* Frameworks */,
+				7E5700000000000000000006 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				7E5700000000000000000008 /* PBXTargetDependency */,
+			);
+			name = WatchTFMTests;
+			productName = WatchTFMTests;
+			productReference = 7E5700000000000000000001 /* WatchTFMTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -364,6 +424,9 @@
 					};
 					DC3012412A1A69BF008B5CA3 = {
 						CreatedOnToolsVersion = 14.3;
+					};
+					7E5700000000000000000005 = {
+						TestTargetID = DC3012312A1A69BD008B5CA3;
 					};
 				};
 			};
@@ -385,6 +448,7 @@
 			targets = (
 				DC3012312A1A69BD008B5CA3 /* WatchTFM */,
 				DC3012412A1A69BF008B5CA3 /* WatchTFM Watch App */,
+				7E5700000000000000000005 /* WatchTFMTests */,
 			);
 		};
 /* End PBXProject section */
@@ -407,6 +471,13 @@
 				DC68C5722A23CBC600B3804B /* GoogleService-Info.plist in Resources */,
 				DC30124F2A1A69C0008B5CA3 /* Preview Assets.xcassets in Resources */,
 				DC30124C2A1A69C0008B5CA3 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7E5700000000000000000006 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -458,6 +529,19 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		7E5700000000000000000007 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7E57000000000000000000C8 /* TestHelpers.swift in Sources */,
+				7E57000000000000000000C9 /* TaskModelTests.swift in Sources */,
+				7E57000000000000000000CA /* TaskViewModelTests.swift in Sources */,
+				7E57000000000000000000CB /* TimePercentageTests.swift in Sources */,
+				7E57000000000000000000CC /* LoginViewModelTests.swift in Sources */,
+				7E57000000000000000000CD /* SearchViewModelTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -465,6 +549,11 @@
 			isa = PBXTargetDependency;
 			target = DC3012412A1A69BF008B5CA3 /* WatchTFM Watch App */;
 			targetProxy = DC3012442A1A69BF008B5CA3 /* PBXContainerItemProxy */;
+		};
+		7E5700000000000000000008 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = DC3012312A1A69BD008B5CA3 /* WatchTFM */;
+			targetProxy = 7E5700000000000000000002 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -720,6 +809,47 @@
 			};
 			name = Release;
 		};
+		7E5700000000000000000009 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 52LV89FW25;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.4;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.noevila.WatchTFMTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/WatchTFM.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/WatchTFM";
+			};
+			name = Debug;
+		};
+		7E570000000000000000000A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 52LV89FW25;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.4;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.noevila.WatchTFMTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/WatchTFM.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/WatchTFM";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -746,6 +876,15 @@
 			buildConfigurations = (
 				DC3012572A1A69C0008B5CA3 /* Debug */,
 				DC3012582A1A69C0008B5CA3 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		7E570000000000000000000B /* Build configuration list for PBXNativeTarget "WatchTFMTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7E5700000000000000000009 /* Debug */,
+				7E570000000000000000000A /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
