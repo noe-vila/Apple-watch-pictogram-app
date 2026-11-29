@@ -28,6 +28,11 @@
 		DC57A4092A23AC5000355B10 /* TaskViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC57A4072A23AC5000355B10 /* TaskViewModel.swift */; };
 		DC57A40B2A23AC6500355B10 /* LoginViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC57A40A2A23AC6500355B10 /* LoginViewModel.swift */; };
 		DC57A40C2A23AC6500355B10 /* LoginViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC57A40A2A23AC6500355B10 /* LoginViewModel.swift */; };
+		DCA100010000000000000002 /* AuthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCA100010000000000000001 /* AuthService.swift */; };
+		DCA100010000000000000003 /* AuthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCA100010000000000000001 /* AuthService.swift */; };
+		DCA100020000000000000002 /* TaskService.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCA100020000000000000001 /* TaskService.swift */; };
+		DCA100020000000000000003 /* TaskService.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCA100020000000000000001 /* TaskService.swift */; };
+		DCA100030000000000000002 /* PictogramService.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCA100030000000000000001 /* PictogramService.swift */; };
 		DC68C5722A23CBC600B3804B /* GoogleService-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = DC68C5712A23CBC600B3804B /* GoogleService-Info.plist */; };
 		DC7D9F412A23B2F200558A44 /* LoginView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC7D9F402A23B2F200558A44 /* LoginView.swift */; };
 		DC937EB52A2611F400B7A661 /* TaskRoundedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC937EB42A2611F400B7A661 /* TaskRoundedView.swift */; };
@@ -116,6 +121,9 @@
 		DC4731952A2201D800A86DF0 /* TaskView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskView.swift; sourceTree = "<group>"; };
 		DC57A4072A23AC5000355B10 /* TaskViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskViewModel.swift; sourceTree = "<group>"; };
 		DC57A40A2A23AC6500355B10 /* LoginViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginViewModel.swift; sourceTree = "<group>"; };
+		DCA100010000000000000001 /* AuthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthService.swift; sourceTree = "<group>"; };
+		DCA100020000000000000001 /* TaskService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskService.swift; sourceTree = "<group>"; };
+		DCA100030000000000000001 /* PictogramService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PictogramService.swift; sourceTree = "<group>"; };
 		DC68C5712A23CBC600B3804B /* GoogleService-Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; path = "GoogleService-Info.plist"; sourceTree = "<group>"; };
 		DC7D9F402A23B2F200558A44 /* LoginView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginView.swift; sourceTree = "<group>"; };
 		DC937EB42A2611F400B7A661 /* TaskRoundedView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskRoundedView.swift; sourceTree = "<group>"; };
@@ -257,6 +265,8 @@
 			children = (
 				DC57A4072A23AC5000355B10 /* TaskViewModel.swift */,
 				DC57A40A2A23AC6500355B10 /* LoginViewModel.swift */,
+				DCA100010000000000000001 /* AuthService.swift */,
+				DCA100020000000000000001 /* TaskService.swift */,
 			);
 			path = ViewModels;
 			sourceTree = "<group>";
@@ -297,6 +307,7 @@
 			isa = PBXGroup;
 			children = (
 				DC96DD302A1E25F100DA6A13 /* SearchViewModel.swift */,
+				DCA100030000000000000001 /* PictogramService.swift */,
 			);
 			path = ViewModel;
 			sourceTree = "<group>";
@@ -506,6 +517,9 @@
 				DC96DD2D2A1E011100DA6A13 /* HomeView.swift in Sources */,
 				DCC033D82A21F45A00797A52 /* Task.swift in Sources */,
 				DC57A40B2A23AC6500355B10 /* LoginViewModel.swift in Sources */,
+				DCA100010000000000000002 /* AuthService.swift in Sources */,
+				DCA100020000000000000002 /* TaskService.swift in Sources */,
+				DCA100030000000000000002 /* PictogramService.swift in Sources */,
 				DC3012362A1A69BD008B5CA3 /* WatchTFMApp.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -524,6 +538,8 @@
 				DCC340042A247D790097A8C5 /* WatchConnectivityManager.swift in Sources */,
 				DCC033D92A21F45A00797A52 /* Task.swift in Sources */,
 				DC57A40C2A23AC6500355B10 /* LoginViewModel.swift in Sources */,
+				DCA100010000000000000003 /* AuthService.swift in Sources */,
+				DCA100020000000000000003 /* TaskService.swift in Sources */,
 				DC4731962A2201D800A86DF0 /* TaskView.swift in Sources */,
 				DC3012482A1A69BF008B5CA3 /* WatchTFMApp.swift in Sources */,
 			);
