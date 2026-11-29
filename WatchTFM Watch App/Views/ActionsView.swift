@@ -11,6 +11,7 @@ struct ActionsView: View {
     let task: PictoTask
     @Binding var isPresented: Bool
     @EnvironmentObject var taskViewModel: TaskViewModel
+    @State private var showHelp = false
 
     var body: some View {
         VStack(spacing: 20) {
@@ -31,8 +32,9 @@ struct ActionsView: View {
             }
 
             HStack(spacing: 20) {
-                // Sin acción todavía (se implementa en el lote 6).
+                // Pantalla de calma encima de esta: la hoja de acciones sigue abierta debajo.
                 Button {
+                    showHelp = true
                 } label: {
                     actionIcon("questionmark.circle.fill", color: .purple)
                 }
@@ -48,6 +50,9 @@ struct ActionsView: View {
         }
         .buttonStyle(.plain)
         .navigationTitle("Acciones".uppercased())
+        .navigationDestination(isPresented: $showHelp) {
+            HelpView(task: task)
+        }
         .padding(.top)
     }
 

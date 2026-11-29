@@ -77,7 +77,7 @@ final class TaskModelTests: XCTestCase {
         // Bug 3 corregido: clave "avgColorData" (como la REST API) y `taskTodayDone` incluido.
         let task = PictoTask(id: "1", imageData: Data([1]), name: "N", avgColorData: Data([2]), taskTodayDone: true)
         let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(task)) as! [String: Any]
-        XCTAssertEqual(Set(json.keys), ["id", "imageData", "name", "startDate", "endDate", "avgColorData", "taskTodayDone"])
+        XCTAssertEqual(Set(json.keys), ["id", "imageData", "name", "startDate", "endDate", "avgColorData", "taskTodayDone", "stats"])
         XCTAssertEqual(json["avgColorData"] as? String, Data([2]).base64EncodedString())
         XCTAssertEqual(json["imageData"] as? String, Data([1]).base64EncodedString())
         XCTAssertEqual(json["taskTodayDone"] as? Bool, true)
@@ -102,6 +102,35 @@ final class TaskModelTests: XCTestCase {
         XCTAssertEqual(task.avgColorData, "Ag==")
         XCTAssertEqual(task.imageData, "AQ==")
         XCTAssertFalse(task.taskTodayDone, "Sin la clave, por defecto false")
+        XCTAssertEqual(task.stats, TaskStats(), "Sin la clave, estadísticas vacías")
+    }
+
+    func testRoundTripPreservesStats() throws {
+        let stats = TaskStats(successCount: 2, failedCount: 1, helpCount: 5, progressSamples: [0.5, 1, 0.25])
+        let original = PictoTask(id: "1", imageData: Data([1]), name: "N", avgColorData: Data([2]), stats: stats)
+        let decoded = try JSONDecoder().decode(PictoTask.self, from: JSONEncoder().encode(original))
+        XCTAssertEqual(decoded.stats, stats)
+        XCTAssertEqual(decoded, original)
+    }
+
+    // MARK: - TaskStats
+
+    func testDefaultStatsAreEmpty() {
+        let stats = PictoTask().stats
+        XCTAssertEqual(stats, TaskStats())
+        XCTAssertEqual(stats.finishedCount, 0)
+        XCTAssertEqual(stats.helpCount, 0)
+        XCTAssertNil(stats.averageProgress)
+    }
+
+    func testFinishedCountIsSuccessPlusFailed() {
+        let stats = TaskStats(successCount: 3, failedCount: 2, helpCount: 7)
+        XCTAssertEqual(stats.finishedCount, 5, "Las consultas de ayuda no cuentan como terminadas")
+    }
+
+    func testAverageProgressIsMeanOfSamples() throws {
+        XCTAssertEqual(try XCTUnwrap(TaskStats(progressSamples: [1]).averageProgress), 1)
+        XCTAssertEqual(try XCTUnwrap(TaskStats(progressSamples: [0, 0.5, 1, 0.3]).averageProgress), 0.45, accuracy: 1e-9)
     }
 
     func testDecodeFailsWithOldAvgColorKey() {

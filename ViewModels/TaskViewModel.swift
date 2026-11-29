@@ -156,9 +156,31 @@ final class TaskViewModel: ObservableObject {
         do {
             try await taskService.finish(taskID: task.id, isSuccess: isSuccess, progress: progress)
             markDoneLocally(task)
+            updateStats(of: task) { stats in
+                if isSuccess { stats.successCount += 1 } else { stats.failedCount += 1 }
+                stats.progressSamples.append(progress)
+            }
             syncNotifier?.notifyTasksChanged()
         } catch {
             self.error = TaskError(message: "No se pudo registrar el resultado de la tarea.")
+        }
+    }
+
+    /// Registra una consulta de la ayuda (pantalla de calma del reloj).
+    func requestHelp(task: PictoTask) async {
+        do {
+            try await taskService.recordHelp(taskID: task.id, at: now())
+            updateStats(of: task) { $0.helpCount += 1 }
+            syncNotifier?.notifyTasksChanged()
+        } catch {
+            self.error = TaskError(message: "No se pudo registrar la ayuda.")
+        }
+    }
+
+    /// Refleja en local lo que se acaba de guardar en Firebase, sin esperar a recargar.
+    private func updateStats(of task: PictoTask, _ update: (inout TaskStats) -> Void) {
+        if let index = getTaskIndex(task: task) {
+            update(&taskItems[index].stats)
         }
     }
 

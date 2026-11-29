@@ -22,6 +22,8 @@ protocol TaskServiceProtocol {
     func save(_ task: PictoTask) async throws
     func markDone(taskID: String, at date: Date) async throws
     func finish(taskID: String, isSuccess: Bool, progress: Double) async throws
+    /// Registra una consulta de la ayuda en `/taskItems/{taskID}/help`.
+    func recordHelp(taskID: String, at date: Date) async throws
     func delete(taskID: String) async throws
 }
 
@@ -78,6 +80,11 @@ final class FirebaseTaskService: TaskServiceProtocol {
         _ = try await send("PATCH", path: { "/users/\($0)/taskItems/\(taskID)/\(node).json" }, body: body)
     }
 
+    func recordHelp(taskID: String, at date: Date) async throws {
+        let body: [String: Any] = [UUID().uuidString: date.timeIntervalSince1970]
+        _ = try await send("PATCH", path: { "/users/\($0)/taskItems/\(taskID)/help.json" }, body: body)
+    }
+
     func delete(taskID: String) async throws {
         _ = try await send("DELETE", path: { "/users/\($0)/taskItems/\(taskID).json" })
     }
@@ -131,10 +138,37 @@ final class FirebaseTaskService: TaskServiceProtocol {
                                          startDate: Date(timeIntervalSince1970: startDateTimestamp),
                                          endDate: Date(timeIntervalSince1970: endDateTimestamp),
                                          avgColorData: avgColorData,
-                                         taskTodayDone: isTimestampInToday(date: now, timeIntervalSince1970: lastTimeTaskDone)))
+                                         taskTodayDone: isTimestampInToday(date: now, timeIntervalSince1970: lastTimeTaskDone),
+                                         stats: parseStats(taskInfo)))
         }
         loadedTasks.sort { $0.startDate < $1.startDate }
         return loadedTasks
+    }
+
+    /// `success`/`failed`: `{uuid: progreso}`; `help`: `{uuid: timestamp}`.
+    /// Mapas ausentes o que no son diccionarios cuentan como vacíos y las entradas que no son
+    /// números finitos se ignoran: las estadísticas nunca hacen descartar una tarea.
+    private static func parseStats(_ taskInfo: [String: Any]) -> TaskStats {
+        let success = numericValues(taskInfo["success"])
+        let failed = numericValues(taskInfo["failed"])
+        var stats = TaskStats()
+        stats.successCount = success.count
+        stats.failedCount = failed.count
+        stats.helpCount = numericValues(taskInfo["help"]).count
+        stats.progressSamples = (success + failed).map { min(max($0, 0), 1) }
+        return stats
+    }
+
+    /// Valores numéricos finitos del diccionario (orden por clave para que sea determinista).
+    private static func numericValues(_ node: Any?) -> [Double] {
+        guard let map = node as? [String: Any] else { return [] }
+        return map.sorted { $0.key < $1.key }.compactMap { _, value in
+            // `JSONSerialization` da `NSNumber` también para `true`/`false`: no son números válidos.
+            guard let number = value as? NSNumber,
+                  CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+            let double = number.doubleValue
+            return double.isFinite ? double : nil
+        }
     }
 }
 

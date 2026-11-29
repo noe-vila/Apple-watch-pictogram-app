@@ -50,6 +50,7 @@
 		DC96DD392A1F637D00DA6A13 /* AuthorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC96DD382A1F637D00DA6A13 /* AuthorView.swift */; };
 		DC96DD3B2A1F6A6300DA6A13 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC96DD3A2A1F6A6300DA6A13 /* SettingsView.swift */; };
 		DCB393142A2CA1DF00C135C1 /* ActionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCB393132A2CA1DF00C135C1 /* ActionsView.swift */; };
+		DCB3931B2CA1DF00C135C1 /* HelpView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCB3931A2CA1DF00C135C1 /* HelpView.swift */; };
 		DCC033D82A21F45A00797A52 /* PictoTask.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCC033D72A21F45A00797A52 /* PictoTask.swift */; };
 		DCC033D92A21F45A00797A52 /* PictoTask.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCC033D72A21F45A00797A52 /* PictoTask.swift */; };
 		DCC340032A247D790097A8C5 /* WatchConnectivityManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCC340022A247D790097A8C5 /* WatchConnectivityManager.swift */; };
@@ -150,6 +151,7 @@
 		DC96DD382A1F637D00DA6A13 /* AuthorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthorView.swift; sourceTree = "<group>"; };
 		DC96DD3A2A1F6A6300DA6A13 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		DCB393132A2CA1DF00C135C1 /* ActionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActionsView.swift; sourceTree = "<group>"; };
+		DCB3931A2CA1DF00C135C1 /* HelpView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelpView.swift; sourceTree = "<group>"; };
 		DCC033D72A21F45A00797A52 /* PictoTask.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PictoTask.swift; sourceTree = "<group>"; };
 		DCC340022A247D790097A8C5 /* WatchConnectivityManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchConnectivityManager.swift; sourceTree = "<group>"; };
 		DCEDF3292A2937200039D79A /* TaskListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskListView.swift; sourceTree = "<group>"; };
@@ -310,6 +312,7 @@
 				DC7D9F402A23B2F200558A44 /* LoginView.swift */,
 				DC937EB42A2611F400B7A661 /* TaskRoundedView.swift */,
 				DCB393132A2CA1DF00C135C1 /* ActionsView.swift */,
+				DCB3931A2CA1DF00C135C1 /* HelpView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -550,6 +553,7 @@
 				DC57A4092A23AC5000355B10 /* TaskViewModel.swift in Sources */,
 				DCEDF32A2A2937200039D79A /* TaskListView.swift in Sources */,
 				DCB393142A2CA1DF00C135C1 /* ActionsView.swift in Sources */,
+				DCB3931B2CA1DF00C135C1 /* HelpView.swift in Sources */,
 				DC937EB52A2611F400B7A661 /* TaskRoundedView.swift in Sources */,
 				DC7D9F412A23B2F200558A44 /* LoginView.swift in Sources */,
 				DCC340042A247D790097A8C5 /* WatchConnectivityManager.swift in Sources */,

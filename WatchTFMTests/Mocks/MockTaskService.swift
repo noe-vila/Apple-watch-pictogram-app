@@ -12,6 +12,7 @@ final class MockTaskService: TaskServiceProtocol {
     var saveError: Error?
     var markDoneError: Error?
     var finishError: Error?
+    var recordHelpError: Error?
     var deleteError: Error?
     var suspendFetches = false
     var suspendSaves = false
@@ -22,6 +23,7 @@ final class MockTaskService: TaskServiceProtocol {
     private(set) var savedTasks: [PictoTask] = []
     private(set) var markDoneCalls: [(taskID: String, date: Date)] = []
     private(set) var finishCalls: [(taskID: String, isSuccess: Bool, progress: Double)] = []
+    private(set) var recordHelpCalls: [(taskID: String, date: Date)] = []
     private(set) var deletedIDs: [String] = []
 
     private var fetchWaiters: [CheckedContinuation<Void, Never>] = []
@@ -52,6 +54,11 @@ final class MockTaskService: TaskServiceProtocol {
     func finish(taskID: String, isSuccess: Bool, progress: Double) async throws {
         finishCalls.append((taskID, isSuccess, progress))
         if let finishError = finishError { throw finishError }
+    }
+
+    func recordHelp(taskID: String, at date: Date) async throws {
+        recordHelpCalls.append((taskID, date))
+        if let recordHelpError = recordHelpError { throw recordHelpError }
     }
 
     func delete(taskID: String) async throws {

@@ -289,6 +289,75 @@ final class TaskViewModelServiceTests: XCTestCase {
         }
     }
 
+    func testFinishTaskUpdatesStatsLocally() async throws {
+        let t = task("A", 8, 9), u = task("B", 10, 11)
+        let vm = await loadedViewModel([t, u])
+        await vm.finishTask(task: t, isSuccess: true)
+        await vm.finishTask(task: t, isSuccess: false)
+        await vm.finishTask(task: t, isSuccess: true)
+        let stats = try XCTUnwrap(vm.getTaskItems().first { $0.id == t.id }).stats
+        XCTAssertEqual(stats.successCount, 2)
+        XCTAssertEqual(stats.failedCount, 1)
+        XCTAssertEqual(stats.helpCount, 0)
+        XCTAssertEqual(stats.progressSamples, service.finishCalls.map(\.progress), "Las mismas muestras que se envían")
+        XCTAssertEqual(vm.getTaskItems().first { $0.id == u.id }?.stats, TaskStats(), "Las demás tareas no cambian")
+    }
+
+    func testFinishTaskFailureDoesNotChangeStats() async {
+        let t = task("A", 8, 9)
+        let vm = await loadedViewModel([t])
+        service.finishError = URLError(.timedOut)
+        await vm.finishTask(task: t, isSuccess: true)
+        XCTAssertEqual(vm.getTaskItems()[0].stats, TaskStats())
+    }
+
+    // MARK: - requestHelp
+
+    func testRequestHelpRecordsWithInjectedDateIncrementsCountAndNotifiesOnce() async {
+        let spy = SyncSpy()
+        let t = task("A", 8, 9), u = task("B", 10, 11)
+        service.fetchResult = .success([t, u])
+        let vm = TaskViewModel(taskService: service, now: { [unowned self] in self.now }, syncNotifier: spy)
+        await vm.loadTasks()
+
+        await vm.requestHelp(task: u)
+        XCTAssertEqual(service.recordHelpCalls.map(\.taskID), [u.id])
+        XCTAssertEqual(service.recordHelpCalls.map(\.date), [now])
+        XCTAssertEqual(vm.getTaskItems().map(\.stats.helpCount), [0, 1])
+        XCTAssertEqual(spy.count, 1)
+        XCTAssertNil(vm.error)
+
+        await vm.requestHelp(task: u)
+        XCTAssertEqual(vm.getTaskItems().map(\.stats.helpCount), [0, 2])
+        XCTAssertEqual(spy.count, 2)
+        XCTAssertFalse(vm.getTaskItems()[1].taskTodayDone, "Consultar la ayuda no marca la tarea como hecha")
+    }
+
+    func testRequestHelpFindsTaskByIdEvenIfCopyDiffers() async {
+        let t = task("A", 8, 9)
+        let vm = await loadedViewModel([t])
+        var copy = t
+        copy.taskTodayDone = true
+        copy.stats.helpCount = 40
+        await vm.requestHelp(task: copy)
+        XCTAssertEqual(vm.getTaskItems()[0].stats.helpCount, 1, "Se incrementa el valor de la lista, no el de la copia")
+    }
+
+    func testRequestHelpFailureSetsErrorWithoutChangesOrNotify() async {
+        let spy = SyncSpy()
+        let t = task("A", 8, 9)
+        service.fetchResult = .success([t])
+        let vm = TaskViewModel(taskService: service, now: { [unowned self] in self.now }, syncNotifier: spy)
+        await vm.loadTasks()
+
+        service.recordHelpError = URLError(.notConnectedToInternet)
+        await vm.requestHelp(task: t)
+        XCTAssertEqual(service.recordHelpCalls.count, 1)
+        XCTAssertEqual(vm.getTaskItems()[0].stats, TaskStats())
+        XCTAssertEqual(vm.error?.message, "No se pudo registrar la ayuda.")
+        XCTAssertEqual(spy.count, 0)
+    }
+
     func testFinishTaskFailureDoesNotMarkAndSetsError() async {
         let t = task("A", 8, 9)
         let vm = await loadedViewModel([t])

@@ -58,7 +58,7 @@ final class FirebaseTaskServiceTests: XCTestCase {
         await assertThrows(operation, "\(expected)", file: file, line: line) { ($0 as? TaskServiceError) == expected }
     }
 
-    /// Las cinco operaciones del servicio, para comprobar comportamientos comunes.
+    /// Las seis operaciones del servicio, para comprobar comportamientos comunes.
     private var allOperations: [(name: String, run: () async throws -> Void)] {
         let task = makeTask()
         return [
@@ -66,14 +66,16 @@ final class FirebaseTaskServiceTests: XCTestCase {
             ("save", { try await self.service.save(task) }),
             ("markDone", { try await self.service.markDone(taskID: task.id, at: Date()) }),
             ("finish", { try await self.service.finish(taskID: task.id, isSuccess: true, progress: 0.5) }),
+            ("recordHelp", { try await self.service.recordHelp(taskID: task.id, at: Date()) }),
             ("delete", { try await self.service.delete(taskID: task.id) })
         ]
     }
 
     private func taskJSON(name: String, start: TimeInterval, end: TimeInterval,
-                          lastTimeTaskDone: TimeInterval? = nil) -> String {
+                          lastTimeTaskDone: TimeInterval? = nil, extra: String? = nil) -> String {
         var json = #""imageData":"AQID","name":"\#(name)","startDate":\#(start),"endDate":\#(end),"avgColorData":"BAU=""#
         if let last = lastTimeTaskDone { json += #","lastTimeTaskDone":\#(last)"# }
+        if let extra = extra { json += "," + extra }
         return "{\(json)}"
     }
 
@@ -99,7 +101,7 @@ final class FirebaseTaskServiceTests: XCTestCase {
         for operation in allOperations {
             await assertThrows(operation.run, operation.name) { ($0 as? MockError)?.message == "token" }
         }
-        XCTAssertEqual(auth.idTokenCallCount, 5)
+        XCTAssertEqual(auth.idTokenCallCount, allOperations.count)
         XCTAssertTrue(StubURLProtocol.recordedRequests.isEmpty)
     }
 
@@ -120,7 +122,7 @@ final class FirebaseTaskServiceTests: XCTestCase {
                 await assertThrows(.http(statusCode: status), operation.run)
             }
         }
-        XCTAssertEqual(StubURLProtocol.recordedRequests.count, 15)
+        XCTAssertEqual(StubURLProtocol.recordedRequests.count, 3 * allOperations.count)
     }
 
     func testEvery2xxSucceeds() async throws {
@@ -137,7 +139,7 @@ final class FirebaseTaskServiceTests: XCTestCase {
         for operation in allOperations {
             await assertThrows(operation.run, operation.name) { ($0 as? URLError)?.code == .notConnectedToInternet }
         }
-        XCTAssertEqual(StubURLProtocol.recordedRequests.count, 5)
+        XCTAssertEqual(StubURLProtocol.recordedRequests.count, allOperations.count)
     }
 
     // MARK: - save
@@ -207,6 +209,33 @@ final class FirebaseTaskServiceTests: XCTestCase {
         let key = try XCTUnwrap(body.keys.first)
         XCTAssertNotNil(UUID(uuidString: key), "La clave es un UUID nuevo: \(key)")
         XCTAssertEqual(body[key] as? Double, expected)
+    }
+
+    // MARK: - recordHelp
+
+    func testRecordHelpPatchesOneTimestampEntryUnderHelp() async throws {
+        let date = Date(timeIntervalSince1970: 1_700_000_000.5)
+        try await service.recordHelp(taskID: "task-1", at: date)
+        let request = try singleRequest()
+        XCTAssertEqual(request.url.absoluteString, base + "/users/uid-123/taskItems/task-1/help.json?auth=token-abc")
+        XCTAssertEqual(request.method, "PATCH")
+        let body = try request.jsonBody()
+        XCTAssertEqual(body.count, 1)
+        let key = try XCTUnwrap(body.keys.first)
+        XCTAssertNotNil(UUID(uuidString: key), "La clave es un UUID nuevo: \(key)")
+        XCTAssertEqual(body[key] as? Double, date.timeIntervalSince1970)
+    }
+
+    func testRecordHelpUsesANewKeyEachTime() async throws {
+        try await service.recordHelp(taskID: "task-1", at: Date())
+        try await service.recordHelp(taskID: "task-1", at: Date())
+        let keys = try StubURLProtocol.recordedRequests.map { try XCTUnwrap($0.jsonBody().keys.first) }
+        XCTAssertEqual(Set(keys).count, 2)
+    }
+
+    func testRecordHelpNon2xxThrows() async {
+        StubURLProtocol.handler = { _ in .json(#"{"error":"Permission denied"}"#, status: 403) }
+        await assertThrows(.http(statusCode: 403)) { try await self.service.recordHelp(taskID: "task-1", at: Date()) }
     }
 
     // MARK: - delete
@@ -292,5 +321,51 @@ final class FirebaseTaskServiceTests: XCTestCase {
         let tasks = try await service.fetchTasks()
         let done = Dictionary(uniqueKeysWithValues: tasks.map { ($0.id, $0.taskTodayDone) })
         XCTAssertEqual(done, ["-Ntoday": true, "-Nyesterday": false, "-Nnever": false])
+    }
+
+    // MARK: - fetchTasks: estadísticas
+
+    private func fetchSingleTaskStats(_ extra: String?) async throws -> TaskStats {
+        StubURLProtocol.handler = { _ in .json("{\"-N1\": \(self.taskJSON(name: "A", start: 1, end: 2, extra: extra))}") }
+        let tasks = try await service.fetchTasks()
+        XCTAssertEqual(tasks.count, 1, "Las estadísticas nunca descartan la tarea")
+        return try XCTUnwrap(tasks.first).stats
+    }
+
+    func testFetchParsesSuccessFailedAndHelpMaps() async throws {
+        let stats = try await fetchSingleTaskStats("""
+        "success": {"a": 0.5, "b": 1, "c": 0.25},
+        "failed": {"d": 0},
+        "help": {"e": 1700000000, "f": 1700000100.5}
+        """)
+        XCTAssertEqual(stats.successCount, 3)
+        XCTAssertEqual(stats.failedCount, 1)
+        XCTAssertEqual(stats.helpCount, 2)
+        XCTAssertEqual(stats.finishedCount, 4)
+        XCTAssertEqual(stats.progressSamples.sorted(), [0, 0.25, 0.5, 1])
+        XCTAssertEqual(try XCTUnwrap(stats.averageProgress), 0.4375, accuracy: 1e-9)
+    }
+
+    func testFetchWithoutStatsMapsHasZeroStats() async throws {
+        let stats = try await fetchSingleTaskStats(nil)
+        XCTAssertEqual(stats, TaskStats())
+        XCTAssertNil(stats.averageProgress)
+    }
+
+    func testFetchStatsMapsThatAreNotDictionariesCountAsEmpty() async throws {
+        let stats = try await fetchSingleTaskStats(#""success": 3, "failed": "x", "help": [1, 2]"#)
+        XCTAssertEqual(stats, TaskStats())
+    }
+
+    func testFetchSkipsInvalidStatsEntriesAndClampsProgress() async throws {
+        let stats = try await fetchSingleTaskStats("""
+        "success": {"a": 0.5, "b": "texto", "c": true, "d": null, "e": {"x": 1}, "f": 1.5},
+        "failed": {"g": -0.2, "h": false},
+        "help": {"i": 1700000000, "j": "ayer", "k": true}
+        """)
+        XCTAssertEqual(stats.successCount, 2)
+        XCTAssertEqual(stats.failedCount, 1)
+        XCTAssertEqual(stats.helpCount, 1)
+        XCTAssertEqual(stats.progressSamples.sorted(), [0, 0.5, 1], "Fuera de 0...1 se recorta")
     }
 }
