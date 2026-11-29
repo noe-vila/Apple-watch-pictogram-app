@@ -68,6 +68,7 @@ After any change, build **both** schemes, because the shared files compile into 
   - `TaskRoundedView` derives progress with `TimelineView(.everyMinute)`.
   - `TaskView` opens `ActionsView` only for the current, not-yet-done task.
   - `HelpView` is the calm screen; it records a help consultation.
+  - **Reminders** (`ViewModels/TaskReminders.swift`): only the watch schedules them, one daily repeating local notification at each task's start (`ReminderPlan`, max 64, identifiers `pictowatch.task-start.<id>`). `TaskReminderScheduler` runs its operations in call order and only touches its own identifiers; the watch `ContentView` re-syncs it when ids, names or times change (after a successful load, `hasLoadedTasks`) and clears it on logout. `ReminderNotificationDelegate` shows banners while the app is open. `TaskListView` vibrates and jumps to the task when a new one starts with the app active (`TaskTransition`, 90 s tolerance).
 - Every interactive element has a Spanish VoiceOver label; keep that when adding UI.
 
 ## Tests
