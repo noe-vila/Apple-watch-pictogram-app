@@ -101,6 +101,14 @@ Todos los bugs están arreglados en la rama `bugfix-refactor-plan-bugs`, que sal
 | 42 | Se perdía el error del logout en Ajustes; al volver a entrar se abría el Perfil bloqueado | `eaf8c67` | Primero se cierra sesión y luego la hoja; tras el logout se vuelve a Inicio. |
 | 43 | `TimelineView` reiniciado en cada render; acción de VoiceOver sin efecto en tareas no actuales | `eaf8c67` | `.everyMinute`; acción solo cuando aplica. |
 | 44 | El verificador se guardaba si se cerraba sesión durante el cambio de contraseña | `eaf8c67` | Época de credenciales. |
+| 45 | Con la app viva desde ayer, la tarea seguía hecha: no se podía registrar y el anillo marcaba 100 % | `fd3e235` | Recarga al volver a primer plano y al cambiar de día (`NSCalendarDayChanged`); `now` inyectable en el servicio. |
+| 46 | Una respuesta pedida antes de un cambio confirmado lo pisaba (doble registro, tarea borrada que vuelve) | `fd3e235` | `mutationVersion`: la instantánea vieja se descarta y se vuelve a pedir. |
+| 47 | Perfil rechazaba la contraseña nueva cambiada fuera de la app | `fd3e235` | Si no coincide con el verificador, se reautentica con Firebase y se renueva. |
+| 48 | Registrar un resultado o una ayuda de una tarea borrada en otro dispositivo creaba nodos huérfanos | `fd3e235` | GET de existencia antes del PATCH (`taskNotFound`); la tarea se quita y se avisa. |
+| 49 | Cambiar la contraseña fallaba con "requires recent login"; mínimo `> 6` en lugar de `>= 6` | `fd3e235` | Se pide la contraseña actual y se reautentica; mínimo de 6. |
+| 50 | La migración PBKDF2 bloqueaba el arranque; el reloj calculaba verificadores que no usa | `fd3e235` | Derivación en segundo plano; en watchOS no se calcula. |
+| 51 | El progreso del resultado usaba el reloj real y la fecha el inyectado | `fd3e235` | `calculateTimePercentage(…, now:)`. |
+| 52 | Doble pulsación en la papelera enviaba dos DELETE | `fd3e235` | `deletingTaskIDs` y botón desactivado. |
 
 **Limitaciones conocidas (no son bugs):**
 - Las tareas no pueden cruzar la medianoche: una rutina es de un solo día, y Añadir y `addTask` rechazan fin ≤ inicio.
