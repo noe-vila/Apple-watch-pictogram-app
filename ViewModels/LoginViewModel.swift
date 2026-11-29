@@ -9,6 +9,13 @@ import Foundation
 import SwiftUI
 import Firebase
 
+enum DefaultsKey {
+    static let isProfileLoggedIn = "isProfileLoggedIn"
+    static let isFaceIdEnabled = "isFaceIdEnabled"
+    static let password = "password"
+    static let hasPassword = "hasPassword"
+}
+
 struct LoginError: Identifiable {
     let id = UUID()
     let message: String
@@ -28,7 +35,7 @@ class LoginViewModel: ObservableObject {
     init(auth: AuthServiceProtocol = FirebaseAuthService(), defaults: UserDefaults = .standard) {
         self.auth = auth
         self.defaults = defaults
-        _isProfileLoggedIn = Published(initialValue: defaults.bool(forKey: "isProfileLoggedIn"))
+        _isProfileLoggedIn = Published(initialValue: defaults.bool(forKey: DefaultsKey.isProfileLoggedIn))
         if let authUser = auth.currentUser {
             isLoggedIn = true
             isProfileLoggedIn = false
@@ -75,7 +82,7 @@ class LoginViewModel: ObservableObject {
     private func handleSuccessfulLogin() {
         isLoggedIn = true
         isProfileLoggedIn = false
-        defaults.set(password, forKey: "password")
+        defaults.set(password, forKey: DefaultsKey.password)
         password = ""
         user = auth.currentUser
     }
@@ -85,8 +92,8 @@ class LoginViewModel: ObservableObject {
             try auth.signOut()
             isLoggedIn = false
             isProfileLoggedIn = false
-            defaults.set(isProfileLoggedIn, forKey: "isProfileLoggedIn")
-            defaults.set(false, forKey: "isFaceIdEnabled")
+            defaults.set(isProfileLoggedIn, forKey: DefaultsKey.isProfileLoggedIn)
+            defaults.set(false, forKey: DefaultsKey.isFaceIdEnabled)
         } catch let signOutError as NSError {
             print("Error signing out: %@", signOutError)
         }
@@ -99,8 +106,8 @@ class LoginViewModel: ObservableObject {
             if let error = error {
                 self.error = LoginError(message: error.localizedDescription)
             } else {
-                self.defaults.set(true, forKey: "hasPassword")
-                self.defaults.set(newPassword, forKey: "password")
+                self.defaults.set(true, forKey: DefaultsKey.hasPassword)
+                self.defaults.set(newPassword, forKey: DefaultsKey.password)
                 self.password = ""
                 self.error = nil
             }
@@ -109,15 +116,15 @@ class LoginViewModel: ObservableObject {
 
     func faceIDProfileLogin() {
         isProfileLoggedIn = true
-        defaults.set(isLoggedIn, forKey: "isProfileLoggedIn")
+        defaults.set(isLoggedIn, forKey: DefaultsKey.isProfileLoggedIn)
     }
 
     func profileLogin() {
-        if let savedPassword = defaults.string(forKey: "password") {
+        if let savedPassword = defaults.string(forKey: DefaultsKey.password) {
             if password == savedPassword {
                 isProfileLoggedIn = true
                 password = ""
-                defaults.set(isProfileLoggedIn, forKey: "isProfileLoggedIn")
+                defaults.set(isProfileLoggedIn, forKey: DefaultsKey.isProfileLoggedIn)
             } else {
                 error = LoginError(message: "Contraseña incorrecta")
             }
@@ -127,7 +134,7 @@ class LoginViewModel: ObservableObject {
     func profileLogout() {
         isProfileLoggedIn = false
         password = ""
-        defaults.set(isProfileLoggedIn, forKey: "isProfileLoggedIn")
+        defaults.set(isProfileLoggedIn, forKey: DefaultsKey.isProfileLoggedIn)
 
     }
 }

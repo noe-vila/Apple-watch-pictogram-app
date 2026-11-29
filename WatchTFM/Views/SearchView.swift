@@ -65,13 +65,13 @@ struct SearchView: View {
                     })
                     .foregroundColor(Color.secondary)
                     .onSubmit({
-                        hideKeyboard()
+                        hideKeyboardIfEditing()
                         viewModel.performSearch()
                     })
                     .keyboardType(.default)
                     .submitLabel(.search)
                     Button(action: {
-                        hideKeyboard()
+                        hideKeyboardIfEditing()
                         viewModel.performSearch()
                     }) {
                         if viewModel.isSearching {
@@ -92,13 +92,13 @@ struct SearchView: View {
             .padding()
         }
         .onTapGesture {
-            hideKeyboard()
+            hideKeyboardIfEditing()
         }
     }
     
-    private func hideKeyboard() {
+    private func hideKeyboardIfEditing() {
         if isEditing {
-            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            hideKeyboard()
         }
     }
 }

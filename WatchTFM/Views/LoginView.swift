@@ -7,7 +7,7 @@ struct LoginView: View {
     @State private var isAuthenticationSuccessful = false
     @State private var isProfileLogin = false
     @State private var isRegister = false
-    @State private var isFaceId = UserDefaults.standard.bool(forKey: "isFaceIdEnabled")
+    @State private var isFaceId = UserDefaults.standard.bool(forKey: DefaultsKey.isFaceIdEnabled)
     @State private var showForgotPassword = false
     
     var body: some View {
@@ -138,25 +138,7 @@ struct BiometricToggleView: View {
     }
     
     func biometricTypeText() -> String {
-        let context = LAContext()
-        var error: NSError?
-        
-        if context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) {
-            if #available(iOS 11.0, *) {
-                switch context.biometryType {
-                case .faceID:
-                    return "Usar Face ID"
-                case .touchID:
-                    return "Usar Touch ID"
-                default:
-                    return "Usar Biometrics"
-                }
-            } else {
-                return "Usar Biometrics"
-            }
-        } else {
-            return "Dispositivo no soportado"
-        }
+        return BiometricAuthenticator().biometryLabel()
     }
 }
 
@@ -192,7 +174,7 @@ struct LoginButtonView: View {
                     pulsed = false
                 }
             }
-            UserDefaults.standard.set(isFaceId, forKey: "isFaceIdEnabled")
+            UserDefaults.standard.set(isFaceId, forKey: DefaultsKey.isFaceIdEnabled)
         }) {
             if pulsed {
                 ProgressView()
@@ -220,31 +202,21 @@ struct LoginButtonView: View {
             return
         }
         
-        let context = LAContext()
-        var error: NSError?
-        
-        if context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) {
-            let reason = "Autenticación requerida"
-            context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason) { success, authenticationError in
-                DispatchQueue.main.async {
-                    if success {
-                        isAuthenticationSuccessful = true
-                        UserDefaults.standard.set(true, forKey: "isFaceIdEnabled")
-                        viewModel.faceIDProfileLogin()
-                    } else {
-                        fallbackToPassword()
-                    }
-                }
+        BiometricAuthenticator().authenticate(reason: "Autenticación requerida") { success in
+            if success {
+                isAuthenticationSuccessful = true
+                UserDefaults.standard.set(true, forKey: DefaultsKey.isFaceIdEnabled)
+                viewModel.faceIDProfileLogin()
+            } else {
+                fallbackToPassword()
             }
-        } else {
-            fallbackToPassword()
         }
     }
     
     private func fallbackToPassword() {
         isAuthenticationSuccessful = false
         isFaceId = false
-        UserDefaults.standard.set(false, forKey: "isFaceIdEnabled")
+        UserDefaults.standard.set(false, forKey: DefaultsKey.isFaceIdEnabled)
     }
 }
 
@@ -296,6 +268,48 @@ struct SignUpButtonView: View {
         .padding()
         .alert(item: $viewModel.error) { error in
             Alert(title: Text("Error"), message: Text(error.message), dismissButton: .default(Text("OK")))
+        }
+    }
+}
+
+/// Encapsula `LAContext`: se crea un contexto nuevo en cada llamada.
+struct BiometricAuthenticator {
+    func biometryLabel() -> String {
+        let context = LAContext()
+        var error: NSError?
+        
+        if context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) {
+            if #available(iOS 11.0, *) {
+                switch context.biometryType {
+                case .faceID:
+                    return "Usar Face ID"
+                case .touchID:
+                    return "Usar Touch ID"
+                default:
+                    return "Usar Biometrics"
+                }
+            } else {
+                return "Usar Biometrics"
+            }
+        } else {
+            return "Dispositivo no soportado"
+        }
+    }
+    
+    /// Si la biometría no está disponible, llama a `completion(false)` de forma síncrona.
+    /// Si no, evalúa la política y entrega el resultado en la cola principal.
+    func authenticate(reason: String, completion: @escaping (Bool) -> Void) {
+        let context = LAContext()
+        var error: NSError?
+        
+        if context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) {
+            context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason) { success, authenticationError in
+                DispatchQueue.main.async {
+                    completion(success)
+                }
+            }
+        } else {
+            completion(false)
         }
     }
 }

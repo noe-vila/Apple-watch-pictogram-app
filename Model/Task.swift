@@ -60,6 +60,35 @@ struct Task: Equatable, Codable, Hashable {
     }
 }
 
+extension Task {
+    var uiImage: UIImage {
+        UIImage(data: Data(base64Encoded: imageData) ?? Data()) ?? UIImage()
+    }
+
+    var uiAvgColor: UIColor {
+        UIColor.decodeFromData(Data(base64Encoded: avgColorData) ?? Data()) ?? UIColor.white
+    }
+}
+
+extension Date {
+    /// Normaliza la fecha a una hora del día: conserva hora/minuto/segundo y fija el 1/1/2000.
+    func timeOfDay(calendar: Calendar = .current) -> Date {
+        var components = calendar.dateComponents([.hour, .minute, .second], from: self)
+        components.year = 2000
+        components.month = 1
+        components.day = 1
+        return calendar.date(from: components)!
+    }
+}
+
+extension DateFormatter {
+    static let hourMinute: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm"
+        return formatter
+    }()
+}
+
 extension UIColor {
     func encodeToData() -> Data {
         var colorData: Data?

@@ -54,7 +54,7 @@ struct AddView: View {
                         searchViewModel.performSearch()
                     }
                     showingImageSearcher = true
-                    self.endTextEditing()
+                    self.hideKeyboard()
                 }) {
                     HStack {
                         Text(selectedImage != nil && selectedImage != Image(systemName: "figure.wave") ? "Pictograma".uppercased() : "Buscar Pictograma".uppercased())
@@ -150,17 +150,9 @@ struct AddView: View {
     private func performForm() {
         let calendar = Calendar.current
 
-        var startComponents = calendar.dateComponents([.hour, .minute, .second], from: startTime)
-        startComponents.year = 2000
-        startComponents.month = 1
-        startComponents.day = 1
-        let startTimeWithHMS = calendar.date(from: startComponents)!
+        let startTimeWithHMS = startTime.timeOfDay(calendar: calendar)
 
-        var endComponents = calendar.dateComponents([.hour, .minute, .second], from: endTime)
-        endComponents.year = 2000
-        endComponents.month = 1
-        endComponents.day = 1
-        let endTimeWithHMS = calendar.date(from: endComponents)!
+        let endTimeWithHMS = endTime.timeOfDay(calendar: calendar)
 
         let task = Task(imageData: selectedImageData,
                         name: taskName,
@@ -192,9 +184,8 @@ struct ImageSearcherView: View {
 }
 
 extension View {
-    func endTextEditing() {
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),
-                                        to: nil, from: nil, for: nil)
+    func hideKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
     
     func placeholder<Content: View>(

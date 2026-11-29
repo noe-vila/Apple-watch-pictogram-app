@@ -19,7 +19,7 @@ struct TaskItemView: View {
                     .strokeBorder(Color.gray, lineWidth: 4)
                     .frame(width: 75, height: 75)
                     .background(RoundedRectangle(cornerRadius: 20).foregroundColor(colorScheme == .light ? Color.clear : Color.primary))
-                Image(uiImage: UIImage(data: Data(base64Encoded: task.imageData) ?? Data()) ?? UIImage())
+                Image(uiImage: task.uiImage)
                     .resizable()
                     .scaledToFit()
                     .frame(width: 50, height: 50)
@@ -38,9 +38,7 @@ struct TaskItemView: View {
     }
     
     private func formattedTime(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "HH:mm"
-        return formatter.string(from: date)
+        return DateFormatter.hourMinute.string(from: date)
     }
     
 }

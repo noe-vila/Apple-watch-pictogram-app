@@ -55,11 +55,7 @@ class TaskViewModel: ObservableObject {
     func getCurrentTask() -> Task? {
         let calendar = Calendar.current
         let currentTime = Date()
-        var currentComponents = calendar.dateComponents([.hour, .minute, .second], from: currentTime)
-        currentComponents.year = 2000
-        currentComponents.month = 1
-        currentComponents.day = 1
-        let currentComponentsHMS = calendar.date(from: currentComponents)!
+        let currentComponentsHMS = currentTime.timeOfDay(calendar: calendar)
         let task = taskItems.first(where: { $0.startDate <= currentComponentsHMS && $0.endDate >= currentComponentsHMS })
         return task
     }
@@ -67,11 +63,7 @@ class TaskViewModel: ObservableObject {
     func getNextTask() -> Task? {
         let calendar = Calendar.current
         let currentTime = Date()
-        var currentComponents = calendar.dateComponents([.hour, .minute, .second], from: currentTime)
-        currentComponents.year = 2000
-        currentComponents.month = 1
-        currentComponents.day = 1
-        let currentComponentsHMS = calendar.date(byAdding: .second, value: 1, to: calendar.date(from: currentComponents)!)!
+        let currentComponentsHMS = calendar.date(byAdding: .second, value: 1, to: currentTime.timeOfDay(calendar: calendar))!
         let task = taskItems.first(where: { $0.startDate > currentComponentsHMS })
         return task
     }

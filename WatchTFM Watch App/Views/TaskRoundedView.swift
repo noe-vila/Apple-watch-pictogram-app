@@ -57,26 +57,12 @@ struct frontCoinView: View {
     
     var body: some View {
         ZStack {
-            Image(uiImage: UIImage(data: Data(base64Encoded: task.imageData) ?? Data()) ?? UIImage())
+            Image(uiImage: task.uiImage)
                 .resizable()
                 .scaledToFill()
                 .padding(.all)
                 .clipShape(Circle())
-            Circle()
-                .stroke(Color.black, lineWidth: 15)
-            Circle()
-                .stroke(Color(UIColor.decodeFromData(Data(base64Encoded: task.avgColorData) ?? Data()) ?? UIColor.white).opacity(0.5), lineWidth: 15)
-            Circle()
-                .trim(from: 0, to: progress)
-                .stroke(
-                    Color(UIColor.decodeFromData(Data(base64Encoded: task.avgColorData) ?? Data()) ?? UIColor.white),
-                    style: StrokeStyle(
-                        lineWidth: 15,
-                        lineCap: .round
-                    )
-                )
-                .rotationEffect(.degrees(-90))
-                .animation(.easeOut, value: progress)
+            ProgressRing(color: Color(task.uiAvgColor), progress: progress)
         }
         .onAppear() {
             progress = task.taskTodayDone ? 1 : calculateTimePercentage(initial: task.startDate, end: task.endDate)
@@ -104,21 +90,7 @@ struct backCoinView: View {
             }
             .padding()
             .scaledToFit()
-            Circle()
-                .stroke(Color.black, lineWidth: 15)
-            Circle()
-                .stroke(Color(UIColor.decodeFromData(Data(base64Encoded: task.avgColorData) ?? Data()) ?? UIColor.white).opacity(0.5), lineWidth: 15)
-            Circle()
-                .trim(from: 0, to: progress)
-                .stroke(
-                    Color(UIColor.decodeFromData(Data(base64Encoded: task.avgColorData) ?? Data()) ?? UIColor.white),
-                    style: StrokeStyle(
-                        lineWidth: 15,
-                        lineCap: .round
-                    )
-                )
-                .rotationEffect(.degrees(-90))
-                .animation(.easeOut, value: progress)
+            ProgressRing(color: Color(task.uiAvgColor), progress: progress)
         }
         .onAppear() {
             progress = task.taskTodayDone ? 1 : calculateTimePercentage(initial: task.startDate, end: task.endDate)
@@ -129,8 +101,30 @@ struct backCoinView: View {
     }
     
     private func formattedTime(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "HH:mm"
-        return formatter.string(from: date)
+        return DateFormatter.hourMinute.string(from: date)
+    }
+}
+
+private struct ProgressRing: View {
+    let color: Color
+    let progress: Double
+
+    @ViewBuilder
+    var body: some View {
+        Circle()
+            .stroke(Color.black, lineWidth: 15)
+        Circle()
+            .stroke(color.opacity(0.5), lineWidth: 15)
+        Circle()
+            .trim(from: 0, to: progress)
+            .stroke(
+                color,
+                style: StrokeStyle(
+                    lineWidth: 15,
+                    lineCap: .round
+                )
+            )
+            .rotationEffect(.degrees(-90))
+            .animation(.easeOut, value: progress)
     }
 }
