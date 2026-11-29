@@ -149,6 +149,22 @@ Regla común: los 59 tests sin tocar (salvo la Fase 4) y compilando `WatchTFM` y
     - **Test que lo captura**: Ninguno.
     - **Fix propuesto**: Dejar `WatchConnectivityManager.shared` como único delegado, inicializado en el arranque, y quitar `WCSessionDelegate` de `AppDelegate`.
 
+15. **Las tareas añadidas en iOS usan un id local que no existe en Firebase** *(encontrado en /code-review)*
+    - **Ubicación**: `ViewModels/TaskViewModel.swift` (`addTask`) y `ViewModels/TaskService.swift` (`save`)
+    - **Detalle**: `addTask` guarda la tarea con `UUID()` como id, y `save` hace un POST e ignora la clave que devuelve Firebase (`{"name": key}`). Hasta que se vuelve a cargar la lista, `delete`/`markDone`/`finish` apuntan a `/taskItems/<uuid>`, un nodo que no existe: la tarea "borrada" reaparece y se crean nodos huérfanos.
+    - **Test que lo captura**: Ninguno.
+    - **Fix propuesto**: que `save` devuelva la clave del POST y sustituya el id local (o recargar después de guardar).
+
+16. **Búsqueda de pictogramas con `/` o `?` mal codificada** *(encontrado en /code-review)*
+    - **Ubicación**: `WatchTFM/ViewModel/PictogramService.swift` (`searchURL`)
+    - **Detalle**: el término de búsqueda se codifica con `.urlQueryAllowed` pero va en el path, así que `/` y `?` no se escapan ("pan/tostada" da 404 y "¿qué?" busca solo "¿qué").
+    - **Test que lo captura**: Ninguno.
+    - **Fix propuesto**: codificar con `.urlPathAllowed` quitando `/` y `?`.
+
+**Otros avisos de /code-review (no son bugs de la app):**
+- `TestHelpers.ensureSignedOut()` cierra la sesión real de Firebase del simulador y desactiva Face ID en `UserDefaults.standard`. Ahora se puede evitar inyectando un `AuthServiceProtocol` falso y `UserDefaults(suiteName:)`.
+- El commit de los tests (`4c71e93`) actualizó `Package.resolved`: firebase-ios-sdk 10.10 → 10.29 y formato v3, que requiere Xcode 15.3+.
+
 ## 4. Fuera de alcance / riesgos
 
 - Fuera de alcance: los bugs de la sección 3, migrar al SDK de RTDB, `async/await`/`@MainActor` (que cambian los hilos, ver B-4), Keychain (B-7) y funcionalidades nuevas. No se cambia la firma, los bundle IDs ni `GoogleService-Info.plist`.

@@ -85,6 +85,9 @@ extension DateFormatter {
     static let hourMinute: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "HH:mm"
+        // Igual que el formateador que se creaba en cada llamada: sigue la zona horaria/locale actuales.
+        formatter.timeZone = .autoupdatingCurrent
+        formatter.locale = .autoupdatingCurrent
         return formatter
     }()
 }
