@@ -10,7 +10,6 @@ import Firebase
 
 @main
 struct WatchTFMApp: App {
-    @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     
     init() {
         FirebaseApp.configure()
