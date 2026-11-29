@@ -61,13 +61,35 @@ final class LoginViewModelAuthTests: XCTestCase {
 
     // MARK: - Migración (bug 7)
 
-    func testInitMigratesLegacyPlaintextPassword() {
+    func testInitMigratesLegacyPlaintextPassword() async {
         defaults.set("secreto", forKey: DefaultsKey.legacyPassword)
-        _ = LoginViewModel(auth: auth, defaults: defaults, credentials: credentials)
-        XCTAssertNil(defaults.object(forKey: DefaultsKey.legacyPassword), "La contraseña en claro se elimina")
-        XCTAssertEqual(credentials.saveCallCount, 1)
+        let vm = LoginViewModel(auth: auth, defaults: defaults, credentials: credentials)
+        XCTAssertNil(defaults.object(forKey: DefaultsKey.legacyPassword), "La contraseña en claro se elimina en init")
+        XCTAssertEqual(credentials.saveCallCount, 0, "El PBKDF2 no se calcula en init (hilo principal)")
+        await TestHelpers.waitUntil("verificador migrado") { self.credentials.saveCallCount == 1 }
         XCTAssertEqual(credentials.verifier?.matches("secreto"), true)
         XCTAssertEqual(credentials.verifier?.matches("otra"), false)
+        withExtendedLifetime(vm) {}
+    }
+
+    func testMigrationDoesNotReplaceAVerifierStoredMeanwhile() async {
+        defaults.set("antigua", forKey: DefaultsKey.legacyPassword)
+        let vm = LoginViewModel(auth: auth, defaults: defaults, credentials: credentials)
+        // Antes de que termine la migración se guarda otro verificador (p. ej. un login).
+        storeVerifier("nueva")
+        await vm.pendingMigration?.value
+        XCTAssertEqual(credentials.verifier?.matches("nueva"), true)
+        XCTAssertEqual(credentials.saveCallCount, 0)
+    }
+
+    func testLogoutDuringMigrationDiscardsTheMigratedVerifier() async {
+        auth.currentUserID = "uid-123"
+        defaults.set("secreto", forKey: DefaultsKey.legacyPassword)
+        let vm = LoginViewModel(auth: auth, defaults: defaults, credentials: credentials)
+        vm.firebaseLogout()
+        await vm.pendingMigration?.value
+        XCTAssertNil(credentials.verifier, "La época de credenciales cambió: no se guarda")
+        XCTAssertEqual(credentials.saveCallCount, 0)
     }
 
     func testInitRemovesDeadHasPasswordKey() {
@@ -75,6 +97,7 @@ final class LoginViewModelAuthTests: XCTestCase {
         _ = LoginViewModel(auth: auth, defaults: defaults, credentials: credentials)
         XCTAssertNil(defaults.object(forKey: DefaultsKey.legacyHasPassword))
         XCTAssertEqual(credentials.saveCallCount, 0, "Sin contraseña antigua no hay nada que migrar")
+        XCTAssertNil(LoginViewModel(auth: auth, defaults: defaults, credentials: credentials).pendingMigration)
     }
 
     func testInitWithoutLegacyPasswordKeepsExistingVerifier() {
@@ -85,10 +108,11 @@ final class LoginViewModelAuthTests: XCTestCase {
         XCTAssertEqual(credentials.saveCallCount, 0)
     }
 
-    func testMigrationRemovesPlaintextEvenIfKeychainFails() {
+    func testMigrationRemovesPlaintextEvenIfKeychainFails() async {
         credentials.saveError = MockError(message: "keychain")
         defaults.set("secreto", forKey: DefaultsKey.legacyPassword)
-        _ = LoginViewModel(auth: auth, defaults: defaults, credentials: credentials)
+        let vm = LoginViewModel(auth: auth, defaults: defaults, credentials: credentials)
+        await vm.pendingMigration?.value
         XCTAssertEqual(credentials.saveCallCount, 1)
         XCTAssertNil(credentials.verifier)
         XCTAssertNil(defaults.object(forKey: DefaultsKey.legacyPassword))
@@ -225,8 +249,9 @@ final class LoginViewModelAuthTests: XCTestCase {
         storeVerifier("antigua")
         let vm = makeViewModel(password: "escrita")
         vm.error = LoginError(message: "previo")
-        let changed = await vm.changePassword(newPassword: "nueva")
+        let changed = await vm.changePassword(currentPassword: "antigua", newPassword: "nueva")
         XCTAssertTrue(changed)
+        XCTAssertEqual(auth.reauthenticateCalls, ["antigua"], "Login reciente antes de cambiarla")
         XCTAssertEqual(auth.updatePasswordCalls, ["nueva"])
         XCTAssertEqual(credentials.verifier?.matches("nueva"), true)
         XCTAssertEqual(credentials.verifier?.matches("antigua"), false)
@@ -243,18 +268,43 @@ final class LoginViewModelAuthTests: XCTestCase {
         storeVerifier("antigua")
         let stored = credentials.verifier
         let vm = makeViewModel(password: "escrita")
-        let changed = await vm.changePassword(newPassword: "nueva")
+        let changed = await vm.changePassword(currentPassword: "antigua", newPassword: "nueva")
         XCTAssertFalse(changed)
         XCTAssertEqual(vm.error?.message, "Requiere login reciente")
         XCTAssertEqual(credentials.verifier, stored)
         XCTAssertEqual(vm.password, "escrita")
     }
 
+    func testChangePasswordWithWrongCurrentPasswordDoesNotUpdate() async {
+        auth.currentUserID = "uid-123"
+        auth.reauthenticateError = MockError(message: "The password is invalid")
+        storeVerifier("antigua")
+        let stored = credentials.verifier
+        let vm = makeViewModel()
+        let changed = await vm.changePassword(currentPassword: "mal", newPassword: "nueva-clave")
+        XCTAssertFalse(changed)
+        XCTAssertEqual(auth.reauthenticateCalls, ["mal"])
+        XCTAssertTrue(auth.updatePasswordCalls.isEmpty)
+        XCTAssertEqual(vm.error?.message, "La contraseña actual no es correcta")
+        XCTAssertEqual(credentials.verifier, stored)
+    }
+
+    func testChangePasswordReauthNetworkErrorShowsFirebaseMessage() async {
+        auth.currentUserID = "uid-123"
+        auth.reauthenticateError = NSError(domain: AuthErrorDomain, code: 17020,
+                                           userInfo: [NSLocalizedDescriptionKey: "Sin conexión"])
+        let vm = makeViewModel()
+        let changed = await vm.changePassword(currentPassword: "antigua", newPassword: "nueva-clave")
+        XCTAssertFalse(changed)
+        XCTAssertEqual(vm.error?.message, "Sin conexión")
+        XCTAssertTrue(auth.updatePasswordCalls.isEmpty)
+    }
+
     func testLogoutDuringChangePasswordDoesNotStoreTheVerifierAfterDeletion() async {
         auth.currentUserID = "uid-123"
         auth.suspendUpdatePassword = true
         let vm = makeViewModel()
-        let change = Task { await vm.changePassword(newPassword: "nueva-clave") }
+        let change = Task { await vm.changePassword(currentPassword: "antigua", newPassword: "nueva-clave") }
         await TestHelpers.waitUntil("updatePassword en curso") { self.auth.pendingUpdatePasswordCount == 1 }
 
         vm.firebaseLogout()
@@ -271,7 +321,7 @@ final class LoginViewModelAuthTests: XCTestCase {
         auth.currentUserID = "uid-123"
         let vm = makeViewModel()
         vm.firebaseLogout()
-        let changed = await vm.changePassword(newPassword: "otra-clave")
+        let changed = await vm.changePassword(currentPassword: "antigua", newPassword: "otra-clave")
         XCTAssertTrue(changed)
         XCTAssertEqual(credentials.verifier?.matches("otra-clave"), true)
     }
@@ -281,7 +331,7 @@ final class LoginViewModelAuthTests: XCTestCase {
         auth.suspendUpdatePassword = true
         auth.signOutError = MockError(message: "sin red")
         let vm = makeViewModel()
-        let change = Task { await vm.changePassword(newPassword: "nueva-clave") }
+        let change = Task { await vm.changePassword(currentPassword: "antigua", newPassword: "nueva-clave") }
         await TestHelpers.waitUntil("updatePassword en curso") { self.auth.pendingUpdatePasswordCount == 1 }
 
         vm.firebaseLogout()
@@ -304,14 +354,45 @@ final class LoginViewModelAuthTests: XCTestCase {
     }
 
     func testProfileLoginWithWrongPasswordAgainstVerifier() async {
+        // No coincide con el verificador: decide Firebase, que también la rechaza.
         auth.currentUserID = "uid-123"
+        auth.reauthenticateError = MockError(message: "The password is invalid")
         storeVerifier("1234")
+        let stored = credentials.verifier
         let vm = makeViewModel(password: "0000")
         await vm.profileLogin()
         XCTAssertFalse(vm.isProfileLoggedIn)
         XCTAssertEqual(vm.error?.message, "Contraseña incorrecta")
-        XCTAssertTrue(auth.reauthenticateCalls.isEmpty)
+        XCTAssertEqual(auth.reauthenticateCalls, ["0000"])
+        XCTAssertEqual(credentials.verifier, stored)
         XCTAssertNil(defaults.object(forKey: DefaultsKey.isProfileLoggedIn))
+    }
+
+    func testProfileLoginAfterAnExternalPasswordChangeReauthenticatesAndReplacesVerifier() async {
+        // La contraseña se cambió en otro dispositivo o con el correo de restablecimiento.
+        auth.currentUserID = "uid-123"
+        storeVerifier("antigua")
+        let vm = makeViewModel(password: "nueva")
+        await vm.profileLogin()
+        XCTAssertEqual(auth.reauthenticateCalls, ["nueva"])
+        XCTAssertTrue(vm.isProfileLoggedIn)
+        XCTAssertNil(vm.error)
+        XCTAssertEqual(vm.password, "")
+        XCTAssertEqual(credentials.verifier?.matches("nueva"), true)
+        XCTAssertEqual(credentials.verifier?.matches("antigua"), false)
+    }
+
+    func testProfileLoginMismatchWithNetworkErrorShowsFirebaseMessage() async {
+        auth.currentUserID = "uid-123"
+        auth.reauthenticateError = NSError(domain: AuthErrorDomain, code: 17020,
+                                           userInfo: [NSLocalizedDescriptionKey: "Sin conexión"])
+        storeVerifier("antigua")
+        let stored = credentials.verifier
+        let vm = makeViewModel(password: "nueva")
+        await vm.profileLogin()
+        XCTAssertFalse(vm.isProfileLoggedIn)
+        XCTAssertEqual(vm.error?.message, "Sin conexión")
+        XCTAssertEqual(credentials.verifier, stored)
     }
 
     func testProfileLoginWithoutVerifierReauthenticatesAndStoresVerifier() async {

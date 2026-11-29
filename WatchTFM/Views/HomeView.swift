@@ -30,6 +30,8 @@ struct HomeView: View {
                                 Image(systemName: "trash")
                                     .foregroundColor(.red)
                             }
+                            // Un segundo toque mientras se borra no envía otro DELETE.
+                            .disabled(taskViewModel.isDeleting(task))
                             .accessibilityLabel("Eliminar \(task.name)")
                             .padding()
                             .frame(height: 50)

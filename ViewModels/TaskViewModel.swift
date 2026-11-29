@@ -27,6 +27,8 @@ final class TaskViewModel: ObservableObject {
     @Published var error: TaskError?
     /// Tareas con `completeTask` en curso: evita registrar dos veces el mismo resultado.
     @Published private(set) var completingTaskIDs: Set<String> = []
+    /// Tareas con `removeTask` en curso: evita enviar dos DELETE de la misma tarea.
+    @Published private(set) var deletingTaskIDs: Set<String> = []
 
     /// Guardado en curso lanzado por el último `addTask`. Gancho para tests (`await vm.pendingSave?.value`).
     private(set) var pendingSave: Task<Void, Never>?
@@ -38,6 +40,11 @@ final class TaskViewModel: ObservableObject {
     private var sessionEpoch = 0
     /// Cada `loadTasks` incrementa la generación; solo la carga más reciente publica datos o apaga `isLoading`.
     private var loadGeneration = 0
+    /// Se incrementa tras cada cambio confirmado (guardado, borrado, registro o ayuda): una
+    /// carga cuya respuesta se pidió antes de ese cambio lo desharía, así que se repite.
+    private var mutationVersion = 0
+    /// Intentos de `loadTasks` cuando un cambio confirmado deja obsoleta la respuesta.
+    static let maxLoadAttempts = 3
 
     private let taskService: TaskServiceProtocol
     private let now: () -> Date
@@ -74,9 +81,16 @@ final class TaskViewModel: ObservableObject {
             if generation == loadGeneration { isLoading = false }
         }
         do {
-            let tasks = try await taskService.fetchTasks()
-            // Carga cancelada (p. ej. logout) o superada por otra más reciente: no se tocan los datos.
-            guard !Task.isCancelled, generation == loadGeneration else { return }
+            var tasks: [PictoTask] = []
+            for _ in 0..<Self.maxLoadAttempts {
+                let version = mutationVersion
+                tasks = try await taskService.fetchTasks()
+                // Carga cancelada (p. ej. logout) o superada por otra más reciente: no se tocan los datos.
+                guard !Task.isCancelled, generation == loadGeneration else { return }
+                // Respuesta pedida antes de un cambio ya confirmado: se pide otra. Tras el último
+                // intento se aplica igualmente (con las altas pendientes) para no quedarse sin datos.
+                if version == mutationVersion { break }
+            }
             taskItems = mergingPendingTasks(into: tasks)
         } catch TaskServiceError.notAuthenticated {
             guard generation == loadGeneration else { return }
@@ -131,6 +145,7 @@ final class TaskViewModel: ObservableObject {
         do {
             try await taskService.save(task)
             guard epoch == sessionEpoch else { return }
+            mutationVersion += 1
             syncNotifier?.notifyTasksChanged()
         } catch {
             guard epoch == sessionEpoch else { return }
@@ -139,25 +154,49 @@ final class TaskViewModel: ObservableObject {
         }
     }
 
+    /// Mientras está en curso, otra llamada para la misma tarea no hace nada (doble toque).
     func removeTask(_ task: PictoTask) async {
+        guard !deletingTaskIDs.contains(task.id) else { return }
+        deletingTaskIDs.insert(task.id)
+        defer { deletingTaskIDs.remove(task.id) }
+
         let epoch = sessionEpoch
         // Si la tarea se acaba de crear, que su PUT llegue antes que el DELETE.
-        if let save = pendingSaves[task.id] {
-            await save.value
-            guard epoch == sessionEpoch else { return }
-            // El guardado falló y la tarea ya se retiró: no hay nada que borrar y su error se conserva.
-            guard getTaskIndex(task: task) != nil else { return }
-        }
+        // Si el guardado falló, la tarea ya se retiró: no hay nada que borrar y su error se conserva.
+        guard await waitForPendingSave(of: task, epoch: epoch) else { return }
         do {
             try await taskService.delete(taskID: task.id)
             guard epoch == sessionEpoch else { return }
             taskItems.removeAll { $0.id == task.id }
+            mutationVersion += 1
             syncNotifier?.notifyTasksChanged()
         } catch {
             guard epoch == sessionEpoch else { return }
             self.error = TaskError(message: "No se pudo eliminar la tarea.")
         }
     }
+
+    func isDeleting(_ task: PictoTask) -> Bool {
+        deletingTaskIDs.contains(task.id)
+    }
+
+    /// Espera al guardado en curso de la tarea, si lo hay. Devuelve `false` si entretanto se
+    /// cerró sesión o el guardado falló (la tarea ya no está en la lista).
+    private func waitForPendingSave(of task: PictoTask, epoch: Int) async -> Bool {
+        guard let save = pendingSaves[task.id] else { return true }
+        await save.value
+        return epoch == sessionEpoch && getTaskIndex(task: task) != nil
+    }
+
+    /// La tarea se borró en el otro dispositivo: se quita de la lista y se avisa. No se notifica
+    /// al otro dispositivo (allí ya no existe), pero sí invalida las cargas en curso.
+    private func handleTaskNotFound(_ task: PictoTask) {
+        taskItems.removeAll { $0.id == task.id }
+        mutationVersion += 1
+        self.error = TaskError(message: Self.taskNotFoundMessage)
+    }
+
+    static let taskNotFoundMessage = "Esta tarea ya no existe (se eliminó en otro dispositivo)."
 
     /// Resultado de una carga más las tareas añadidas cuyo guardado aún no ha terminado.
     private func mergingPendingTasks(into tasks: [PictoTask]) -> [PictoTask] {
@@ -192,16 +231,23 @@ final class TaskViewModel: ObservableObject {
         defer { completingTaskIDs.remove(task.id) }
 
         let epoch = sessionEpoch
-        let progress = calculateTimePercentage(initial: task.startDate, end: task.endDate)
+        guard await waitForPendingSave(of: task, epoch: epoch) else { return }
+        // Un único instante para el progreso y para `lastTimeTaskDone`.
+        let date = now()
+        let progress = calculateTimePercentage(initial: task.startDate, end: task.endDate, now: date)
         do {
-            try await taskService.complete(taskID: task.id, isSuccess: isSuccess, progress: progress, at: now())
+            try await taskService.complete(taskID: task.id, isSuccess: isSuccess, progress: progress, at: date)
             guard epoch == sessionEpoch else { return }
+            mutationVersion += 1
             markDoneLocally(task)
             updateStats(of: task) { stats in
                 if isSuccess { stats.successCount += 1 } else { stats.failedCount += 1 }
                 stats.progressSamples.append(progress)
             }
             syncNotifier?.notifyTasksChanged()
+        } catch TaskServiceError.taskNotFound {
+            guard epoch == sessionEpoch else { return }
+            handleTaskNotFound(task)
         } catch {
             guard epoch == sessionEpoch else { return }
             self.error = TaskError(message: "No se pudo registrar el resultado de la tarea.")
@@ -215,11 +261,16 @@ final class TaskViewModel: ObservableObject {
     /// Registra una consulta de la ayuda (pantalla de calma del reloj).
     func requestHelp(task: PictoTask) async {
         let epoch = sessionEpoch
+        guard await waitForPendingSave(of: task, epoch: epoch) else { return }
         do {
             try await taskService.recordHelp(taskID: task.id, at: now())
             guard epoch == sessionEpoch else { return }
+            mutationVersion += 1
             updateStats(of: task) { $0.helpCount += 1 }
             syncNotifier?.notifyTasksChanged()
+        } catch TaskServiceError.taskNotFound {
+            guard epoch == sessionEpoch else { return }
+            handleTaskNotFound(task)
         } catch {
             guard epoch == sessionEpoch else { return }
             self.error = TaskError(message: "No se pudo registrar la ayuda.")
@@ -273,7 +324,8 @@ final class TaskViewModel: ObservableObject {
 }
 
 
-func calculateTimePercentage(initial: Date, end: Date) -> Double {
+/// Fracción (0...1) del intervalo `[initial, end)` transcurrida en `now`, comparando solo la hora del día.
+func calculateTimePercentage(initial: Date, end: Date, now: Date = Date()) -> Double {
     let calendar = Calendar.current
 
     let initialComponents = calendar.dateComponents([.hour, .minute, .second], from: initial)
@@ -282,7 +334,7 @@ func calculateTimePercentage(initial: Date, end: Date) -> Double {
     let endComponents = calendar.dateComponents([.hour, .minute, .second], from: end)
     let endTime = calendar.date(from: endComponents)!
 
-    let currentComponents = calendar.dateComponents([.hour, .minute, .second], from: Date())
+    let currentComponents = calendar.dateComponents([.hour, .minute, .second], from: now)
     let currentTime = calendar.date(from: currentComponents)!
 
     let totalTimeInterval = endTime.timeIntervalSince(initialTime)

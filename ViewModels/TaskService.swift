@@ -14,6 +14,8 @@ enum TaskServiceError: Error, Equatable {
     case http(statusCode: Int)
     /// Respuesta que no es HTTP o cuerpo que no es JSON.
     case invalidResponse
+    /// La tarea ya no existe en Firebase (p. ej. se borró desde el otro dispositivo).
+    case taskNotFound
 }
 
 protocol TaskServiceProtocol {
@@ -22,8 +24,10 @@ protocol TaskServiceProtocol {
     func save(_ task: PictoTask) async throws
     /// Registra el resultado de la tarea en una única actualización multi-ruta (atómica):
     /// `lastTimeTaskDone` y una entrada nueva en `success` o `failed` con el progreso.
+    /// Lanza `TaskServiceError.taskNotFound` (sin escribir nada) si la tarea ya no existe.
     func complete(taskID: String, isSuccess: Bool, progress: Double, at date: Date) async throws
     /// Registra una consulta de la ayuda en `/taskItems/{taskID}/help`.
+    /// Lanza `TaskServiceError.taskNotFound` (sin escribir nada) si la tarea ya no existe.
     func recordHelp(taskID: String, at date: Date) async throws
     func delete(taskID: String) async throws
 }
@@ -35,13 +39,17 @@ final class FirebaseTaskService: TaskServiceProtocol {
     let baseURL: String
     private let auth: AuthServiceProtocol
     private let session: URLSession
+    /// Reloj con el que se decide si `lastTimeTaskDone` es de hoy.
+    private let now: () -> Date
 
     init(auth: AuthServiceProtocol = FirebaseAuthService(),
          session: URLSession = .shared,
-         baseURL: String = FirebaseTaskService.defaultBaseURL) {
+         baseURL: String = FirebaseTaskService.defaultBaseURL,
+         now: @escaping () -> Date = Date.init) {
         self.auth = auth
         self.session = session
         self.baseURL = baseURL
+        self.now = now
     }
 
     // MARK: - Operaciones
@@ -56,7 +64,7 @@ final class FirebaseTaskService: TaskServiceProtocol {
             throw TaskServiceError.invalidResponse
         }
         guard let taskData = json as? [String: Any] else { return [] }
-        return Self.parseTasks(taskData)
+        return Self.parseTasks(taskData, now: now())
     }
 
     func save(_ task: PictoTask) async throws {
@@ -73,6 +81,7 @@ final class FirebaseTaskService: TaskServiceProtocol {
     /// `PATCH` sobre el nodo de la tarea: las claves con "/" son rutas relativas al nodo
     /// (actualización multi-ruta de la API REST), así que o se escriben las dos o ninguna.
     func complete(taskID: String, isSuccess: Bool, progress: Double, at date: Date) async throws {
+        try await ensureTaskExists(taskID)
         let node = isSuccess ? "success" : "failed"
         let body: [String: Any] = [
             "lastTimeTaskDone": date.timeIntervalSince1970,
@@ -82,12 +91,27 @@ final class FirebaseTaskService: TaskServiceProtocol {
     }
 
     func recordHelp(taskID: String, at date: Date) async throws {
+        try await ensureTaskExists(taskID)
         let body: [String: Any] = [UUID().uuidString: date.timeIntervalSince1970]
         _ = try await send("PATCH", path: { "/users/\($0)/taskItems/\(taskID)/help.json" }, body: body)
     }
 
     func delete(taskID: String) async throws {
         _ = try await send("DELETE", path: { "/users/\($0)/taskItems/\(taskID).json" })
+    }
+
+    /// Un `PATCH` crea el nodo si no existe: sobre una tarea borrada en el otro dispositivo
+    /// dejaría un nodo sin nombre ni horas que `fetchTasks` descartaría para siempre. Por eso
+    /// antes se lee `name` (un campo obligatorio y pequeño): `null` significa que no existe.
+    private func ensureTaskExists(_ taskID: String) async throws {
+        let data = try await send("GET", path: { "/users/\($0)/taskItems/\(taskID)/name.json" })
+        let json: Any
+        do {
+            json = try JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
+        } catch {
+            throw TaskServiceError.invalidResponse
+        }
+        if json is NSNull { throw TaskServiceError.taskNotFound }
     }
 
     // MARK: - Petición común
@@ -117,9 +141,8 @@ final class FirebaseTaskService: TaskServiceProtocol {
     }
 
     /// Igual que antes: se descartan las entradas inválidas y se ordena por `startDate`.
-    private static func parseTasks(_ taskData: [String: Any]) -> [PictoTask] {
+    private static func parseTasks(_ taskData: [String: Any], now: Date) -> [PictoTask] {
         var loadedTasks: [PictoTask] = []
-        let now = Date()
         for (taskId, taskInfo) in taskData {
             guard let taskInfo = taskInfo as? [String: Any],
                   let imageDataString = taskInfo["imageData"] as? String,

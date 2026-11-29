@@ -8,6 +8,10 @@
 import SwiftUI
 
 struct SettingsView: View {
+    /// Mínimo de Firebase Auth.
+    static let minimumPasswordLength = 6
+
+    @State private var currentPassword: String = ""
     @State private var newPassword: String = ""
     @State private var isPasswordHidden: Bool = true
     @State private var isIconRotated: Bool = false
@@ -17,8 +21,30 @@ struct SettingsView: View {
     @State private var isSaving = false
     @ObservedObject var viewModel: LoginViewModel
     
+    static func canSave(currentPassword: String, newPassword: String) -> Bool {
+        !currentPassword.isEmpty && newPassword.count >= minimumPasswordLength
+    }
+
+    private var canSave: Bool {
+        Self.canSave(currentPassword: currentPassword, newPassword: newPassword)
+    }
+
     var body: some View {
         VStack {
+            // Firebase exige un inicio de sesión reciente: se reautentica con la contraseña actual.
+            Group {
+                if isPasswordHidden {
+                    SecureField("Contraseña actual".uppercased(), text: $currentPassword)
+                } else {
+                    TextField("Contraseña actual".uppercased(), text: $currentPassword)
+                }
+            }
+            .font(.headline)
+            .padding()
+            .cornerRadius(8)
+            .padding(.horizontal)
+            .accessibilityLabel("Contraseña actual")
+
             HStack (spacing: 20) {
                 if isPasswordHidden {
                     SecureField("Nueva contraseña".uppercased(), text: $newPassword)
@@ -43,15 +69,17 @@ struct SettingsView: View {
                         .animation(.easeInOut, value: isPasswordHidden)
                 }
                 .accessibilityLabel(isPasswordHidden ? "Mostrar contraseña" : "Ocultar contraseña")
-                if newPassword.count > 6 {
+                if canSave {
                     Button(action: {
                         isSaving = true
                         Task {
                             // El check solo aparece si Firebase confirma el cambio.
-                            if await viewModel.changePassword(newPassword: newPassword) {
+                            if await viewModel.changePassword(currentPassword: currentPassword,
+                                                              newPassword: newPassword) {
                                 changedPassword = true
                                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
                                     changedPassword = false
+                                    currentPassword = ""
                                     newPassword = ""
                                 }
                             }
@@ -70,7 +98,7 @@ struct SettingsView: View {
                 
                 
             }
-            .animation(.default, value: newPassword.count > 6)
+            .animation(.default, value: canSave)
             .padding()
             
             Spacer()

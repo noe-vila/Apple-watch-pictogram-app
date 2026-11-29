@@ -36,9 +36,12 @@ final class LoginViewModel: ObservableObject {
     private let credentials: CredentialStoring
     /// Se incrementa al cerrar sesión: un verificador calculado para la sesión anterior no se guarda.
     private var credentialEpoch = 0
+    /// Cálculo del verificador de la migración, en segundo plano. Gancho para tests.
+    private(set) var pendingMigration: Task<Void, Never>?
 
     static let wrongPasswordMessage = "Contraseña incorrecta"
     static let logoutFailedMessage = "No se pudo cerrar sesión."
+    static let wrongCurrentPasswordMessage = "La contraseña actual no es correcta"
 
     init(auth: AuthServiceProtocol = FirebaseAuthService(),
          defaults: UserDefaults = .standard,
@@ -56,17 +59,19 @@ final class LoginViewModel: ObservableObject {
     }
 
     /// Sustituye la contraseña en claro de `UserDefaults` por su verificador en el Keychain.
+    /// En `init` solo se leen y borran las claves antiguas; el PBKDF2 (lento) se calcula después,
+    /// fuera del hilo principal, para no retrasar el primer fotograma. En watchOS (sin puerta de
+    /// perfil) solo se borran las claves.
     private func migrateLegacyPassword() {
+        #if !os(watchOS)
         if let legacy = defaults.string(forKey: DefaultsKey.legacyPassword) {
-            do {
-                try credentials.save(PasswordVerifier.make(password: legacy))
-            } catch {
-                // Si el Keychain falla, la contraseña se descarta igualmente: `profileLogin`
-                // recurrirá a la reautenticación con Firebase.
-                print("No se pudo migrar la contraseña de perfil al Keychain: \(error)")
-            }
-            defaults.removeObject(forKey: DefaultsKey.legacyPassword)
+            let epoch = credentialEpoch
+            // Si el Keychain falla, la contraseña se descarta igualmente: `profileLogin`
+            // recurrirá a la reautenticación con Firebase.
+            pendingMigration = Task { await storeVerifier(for: legacy, epoch: epoch, onlyIfMissing: true) }
         }
+        #endif
+        defaults.removeObject(forKey: DefaultsKey.legacyPassword)
         defaults.removeObject(forKey: DefaultsKey.legacyHasPassword)
     }
 
@@ -129,9 +134,19 @@ final class LoginViewModel: ObservableObject {
         password = ""
     }
 
+    /// Firebase exige un inicio de sesión reciente para cambiar la contraseña (y la puerta del
+    /// perfil no lo renueva), así que primero se reautentica con la contraseña actual.
     @discardableResult
-    func changePassword(newPassword: String) async -> Bool {
+    func changePassword(currentPassword: String, newPassword: String) async -> Bool {
         let epoch = credentialEpoch
+        do {
+            try await auth.reauthenticate(password: currentPassword)
+        } catch {
+            self.error = LoginError(message: Self.isConnectivityError(error)
+                                    ? error.localizedDescription
+                                    : Self.wrongCurrentPasswordMessage)
+            return false
+        }
         do {
             try await auth.updatePassword(to: newPassword)
         } catch {
@@ -151,17 +166,15 @@ final class LoginViewModel: ObservableObject {
         defaults.set(isProfileLoggedIn, forKey: DefaultsKey.isProfileLoggedIn)
     }
 
-    /// Con verificador guardado compara en local; sin él (p. ej. el Keychain falló o la
-    /// sesión es anterior a la migración) reautentica con Firebase y guarda el verificador.
+    /// Con verificador guardado compara en local. Si no coincide (la contraseña pudo cambiarse
+    /// en otro dispositivo o con el correo de restablecimiento) o no hay verificador (el Keychain
+    /// falló o la sesión es anterior a la migración), decide Firebase: se reautentica y, si
+    /// acierta, se guarda el verificador de la contraseña escrita.
     func profileLogin() async {
         let typed = password
         let epoch = credentialEpoch
-        if let verifier = credentials.loadVerifier() {
-            if await Self.verify(typed, with: verifier) {
-                unlockProfile()
-            } else {
-                error = LoginError(message: Self.wrongPasswordMessage)
-            }
+        if let verifier = credentials.loadVerifier(), await Self.verify(typed, with: verifier) {
+            unlockProfile()
             return
         }
 
@@ -194,16 +207,23 @@ final class LoginViewModel: ObservableObject {
     /// Los errores del Keychain no bloquean el login: sin verificador, `profileLogin` reautentica.
     /// `epoch` es el `credentialEpoch` del inicio de la operación: si entretanto se ha cerrado
     /// sesión (y borrado las credenciales), el verificador se descarta.
-    private func storeVerifier(for password: String, epoch: Int) async {
+    /// Con `onlyIfMissing` (migración) no sustituye un verificador guardado entretanto.
+    /// En watchOS no se hace nada: el reloj no tiene puerta de perfil.
+    private func storeVerifier(for password: String, epoch: Int, onlyIfMissing: Bool = false) async {
+        #if os(watchOS)
+        return
+        #else
         let verifier = await Task.detached(priority: .userInitiated) {
             PasswordVerifier.make(password: password)
         }.value
         guard epoch == credentialEpoch else { return }
+        if onlyIfMissing && credentials.loadVerifier() != nil { return }
         do {
             try credentials.save(verifier)
         } catch {
             print("No se pudo guardar el verificador de contraseña: \(error)")
         }
+        #endif
     }
 
     /// PBKDF2 es deliberadamente lento: se calcula fuera del hilo principal.

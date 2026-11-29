@@ -12,6 +12,8 @@ final class FirebaseTaskServiceTests: XCTestCase {
     override func setUp() {
         super.setUp()
         StubURLProtocol.reset()
+        // Por defecto la tarea existe: la comprobación previa de `complete`/`recordHelp` lee su nombre.
+        StubURLProtocol.handler = Self.existingTaskHandler()
         auth = MockAuthService(currentUserID: "uid-123")
         auth.tokenResult = .success("token-abc")
         service = FirebaseTaskService(auth: auth, session: StubURLProtocol.makeSession())
@@ -25,6 +27,25 @@ final class FirebaseTaskServiceTests: XCTestCase {
     }
 
     // MARK: - Helpers
+
+    /// `GET …/name.json` responde con `name` (o `null`: la tarea no existe); el resto, con `other`.
+    private static func existingTaskHandler(name: String? = "Desayuno",
+                                            other: StubURLProtocol.Response = .init()) -> (URLRequest) -> StubURLProtocol.Response {
+        return { request in
+            guard request.httpMethod == "GET", request.url?.path.hasSuffix("/name.json") == true else { return other }
+            return .json(name.map { "\"\($0)\"" } ?? "null")
+        }
+    }
+
+    /// Exactamente dos peticiones: la comprobación de existencia y el `PATCH`, que se devuelve.
+    private func existenceCheckThenPatch(taskID: String = "task-1",
+                                         file: StaticString = #filePath, line: UInt = #line) throws -> StubURLProtocol.RecordedRequest {
+        let requests = StubURLProtocol.recordedRequests
+        XCTAssertEqual(requests.map(\.method), ["GET", "PATCH"], file: file, line: line)
+        XCTAssertEqual(requests.first?.url.absoluteString,
+                       base + "/users/uid-123/taskItems/\(taskID)/name.json?auth=token-abc", file: file, line: line)
+        return try XCTUnwrap(requests.last, file: file, line: line)
+    }
 
     private func makeTask(id: String = "task-1") -> PictoTask {
         PictoTask(id: id, imageData: Data([1, 2, 3]), name: "Desayuno",
@@ -126,7 +147,7 @@ final class FirebaseTaskServiceTests: XCTestCase {
 
     func testEvery2xxSucceeds() async throws {
         for status in [200, 201] {
-            StubURLProtocol.handler = { _ in .json("null", status: status) }
+            StubURLProtocol.handler = Self.existingTaskHandler(other: .json("null", status: status))
             for operation in allOperations {
                 try await operation.run()
             }
@@ -176,7 +197,7 @@ final class FirebaseTaskServiceTests: XCTestCase {
     func testCompleteSuccessIsOneMultiPathPatchOnTheTaskNode() async throws {
         let date = Date(timeIntervalSince1970: 1_700_000_000)
         try await service.complete(taskID: "task-1", isSuccess: true, progress: 0.25, at: date)
-        let request = try singleRequest()
+        let request = try existenceCheckThenPatch()
         // El nodo de la tarea, sin "/.json" final: las rutas van dentro del cuerpo.
         XCTAssertEqual(request.url.absoluteString, base + "/users/uid-123/taskItems/task-1.json?auth=token-abc")
         XCTAssertEqual(request.method, "PATCH")
@@ -186,7 +207,7 @@ final class FirebaseTaskServiceTests: XCTestCase {
     func testCompleteFailurePatchesAnEntryUnderFailed() async throws {
         let date = Date(timeIntervalSince1970: 1_700_000_500)
         try await service.complete(taskID: "task-1", isSuccess: false, progress: 1, at: date)
-        let request = try singleRequest()
+        let request = try existenceCheckThenPatch()
         XCTAssertEqual(request.url.absoluteString, base + "/users/uid-123/taskItems/task-1.json?auth=token-abc")
         XCTAssertEqual(request.method, "PATCH")
         try assertCompletionBody(request, node: "failed", progress: 1, date: 1_700_000_500)
@@ -195,7 +216,8 @@ final class FirebaseTaskServiceTests: XCTestCase {
     func testCompleteUsesANewResultKeyEachTime() async throws {
         try await service.complete(taskID: "task-1", isSuccess: true, progress: 0.5, at: Date())
         try await service.complete(taskID: "task-1", isSuccess: true, progress: 0.5, at: Date())
-        let keys = try StubURLProtocol.recordedRequests.map { try XCTUnwrap($0.jsonBody().keys.first { $0.hasPrefix("success/") }) }
+        let patches = StubURLProtocol.recordedRequests.filter { $0.method == "PATCH" }
+        let keys = try patches.map { try XCTUnwrap($0.jsonBody().keys.first { $0.hasPrefix("success/") }) }
         XCTAssertEqual(keys.count, 2)
         XCTAssertNotEqual(keys[0], keys[1])
     }
@@ -205,7 +227,24 @@ final class FirebaseTaskServiceTests: XCTestCase {
         await assertThrows(.http(statusCode: 500)) {
             try await self.service.complete(taskID: "task-1", isSuccess: true, progress: 0.5, at: Date())
         }
-        XCTAssertEqual(StubURLProtocol.recordedRequests.count, 1, "Una sola petición, sin reintentos ni segunda escritura")
+        XCTAssertEqual(StubURLProtocol.recordedRequests.count, 1, "Falla la comprobación previa: sin reintentos ni escritura")
+    }
+
+    func testCompleteOnADeletedTaskThrowsTaskNotFoundAndSendsNoPatch() async {
+        // Un PATCH sobre una tarea borrada en el otro dispositivo crearía un nodo huérfano.
+        StubURLProtocol.handler = Self.existingTaskHandler(name: nil)
+        await assertThrows(.taskNotFound) {
+            try await self.service.complete(taskID: "task-1", isSuccess: true, progress: 0.5, at: Date())
+        }
+        XCTAssertEqual(StubURLProtocol.recordedRequests.map(\.method), ["GET"])
+    }
+
+    func testCompleteWithUndecodableExistenceResponseIsInvalidResponseAndSendsNoPatch() async {
+        StubURLProtocol.handler = { _ in .json("no es json") }
+        await assertThrows(.invalidResponse) {
+            try await self.service.complete(taskID: "task-1", isSuccess: true, progress: 0.5, at: Date())
+        }
+        XCTAssertEqual(StubURLProtocol.recordedRequests.map(\.method), ["GET"])
     }
 
     /// Exactamente dos claves: `lastTimeTaskDone` y `<node>/<UUID nuevo>` con el progreso.
@@ -227,7 +266,7 @@ final class FirebaseTaskServiceTests: XCTestCase {
     func testRecordHelpPatchesOneTimestampEntryUnderHelp() async throws {
         let date = Date(timeIntervalSince1970: 1_700_000_000.5)
         try await service.recordHelp(taskID: "task-1", at: date)
-        let request = try singleRequest()
+        let request = try existenceCheckThenPatch()
         XCTAssertEqual(request.url.absoluteString, base + "/users/uid-123/taskItems/task-1/help.json?auth=token-abc")
         XCTAssertEqual(request.method, "PATCH")
         let body = try request.jsonBody()
@@ -240,13 +279,22 @@ final class FirebaseTaskServiceTests: XCTestCase {
     func testRecordHelpUsesANewKeyEachTime() async throws {
         try await service.recordHelp(taskID: "task-1", at: Date())
         try await service.recordHelp(taskID: "task-1", at: Date())
-        let keys = try StubURLProtocol.recordedRequests.map { try XCTUnwrap($0.jsonBody().keys.first) }
+        let patches = StubURLProtocol.recordedRequests.filter { $0.method == "PATCH" }
+        let keys = try patches.map { try XCTUnwrap($0.jsonBody().keys.first) }
+        XCTAssertEqual(keys.count, 2)
         XCTAssertEqual(Set(keys).count, 2)
     }
 
     func testRecordHelpNon2xxThrows() async {
         StubURLProtocol.handler = { _ in .json(#"{"error":"Permission denied"}"#, status: 403) }
         await assertThrows(.http(statusCode: 403)) { try await self.service.recordHelp(taskID: "task-1", at: Date()) }
+    }
+
+    func testRecordHelpOnADeletedTaskThrowsTaskNotFoundAndSendsNoPatch() async {
+        StubURLProtocol.handler = Self.existingTaskHandler(name: nil)
+        await assertThrows(.taskNotFound) { try await self.service.recordHelp(taskID: "task-1", at: Date()) }
+        XCTAssertEqual(StubURLProtocol.recordedRequests.map(\.method), ["GET"])
+        XCTAssertEqual(StubURLProtocol.recordedRequests.first?.url.path, "/users/uid-123/taskItems/task-1/name.json")
     }
 
     // MARK: - delete
@@ -332,6 +380,22 @@ final class FirebaseTaskServiceTests: XCTestCase {
         let tasks = try await service.fetchTasks()
         let done = Dictionary(uniqueKeysWithValues: tasks.map { ($0.id, $0.taskTodayDone) })
         XCTAssertEqual(done, ["-Ntoday": true, "-Nyesterday": false, "-Nnever": false])
+    }
+
+    func testFetchTaskTodayDoneUsesTheInjectedClock() async throws {
+        // Una app que sigue viva tras medianoche: lo hecho ayer ya no cuenta como hecho hoy.
+        let doneAt = TestHelpers.clock(20, 0)  // 15/3/2026 20:00
+        let json = #"{"-N1": \#(taskJSON(name: "A", start: 1, end: 2, lastTimeTaskDone: doneAt.timeIntervalSince1970))}"#
+        StubURLProtocol.handler = { _ in .json(json) }
+
+        var now = TestHelpers.clock(23, 59)
+        let clockedService = FirebaseTaskService(auth: auth, session: StubURLProtocol.makeSession(), now: { now })
+        let sameDay = try await clockedService.fetchTasks()
+        XCTAssertEqual(sameDay.map(\.taskTodayDone), [true])
+
+        now = Calendar.current.date(byAdding: .day, value: 1, to: TestHelpers.clock(0, 1))!
+        let nextDay = try await clockedService.fetchTasks()
+        XCTAssertEqual(nextDay.map(\.taskTodayDone), [false])
     }
 
     // MARK: - fetchTasks: estadísticas

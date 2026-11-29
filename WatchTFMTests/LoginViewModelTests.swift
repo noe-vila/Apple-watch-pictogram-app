@@ -155,9 +155,10 @@ final class LoginViewModelTests: XCTestCase {
         // Antes no hacía nada (la completion nunca llegaba); ahora falla con error visible.
         let vm = makeViewModel()
         vm.password = "x"
-        let changed = await vm.changePassword(newPassword: "nueva")
+        let changed = await vm.changePassword(currentPassword: "actual", newPassword: "nueva")
         XCTAssertFalse(changed)
         XCTAssertNotNil(vm.error)
+        XCTAssertTrue(auth.updatePasswordCalls.isEmpty, "Sin reautenticación no se intenta el cambio")
         XCTAssertNil(credentials.verifier)
         XCTAssertEqual(vm.password, "x")
     }

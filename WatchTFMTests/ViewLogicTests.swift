@@ -5,6 +5,15 @@ import UIKit
 /// Lógica extraída de las vistas: índice del carrusel del reloj y color dominante de un pictograma.
 final class ViewLogicTests: XCTestCase {
 
+    // MARK: - SettingsView
+
+    func testSaveNeedsTheCurrentPasswordAndSixCharacters() {
+        XCTAssertEqual(SettingsView.minimumPasswordLength, 6, "Mínimo de Firebase")
+        XCTAssertTrue(SettingsView.canSave(currentPassword: "actual", newPassword: "123456"))
+        XCTAssertFalse(SettingsView.canSave(currentPassword: "actual", newPassword: "12345"))
+        XCTAssertFalse(SettingsView.canSave(currentPassword: "", newPassword: "1234567"))
+    }
+
     // MARK: - TaskListIndex
 
     func testIndexUsesCurrentTask() {
