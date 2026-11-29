@@ -14,7 +14,6 @@ struct SettingsView: View {
     @Binding var showSettings: Bool
     @State private var changedPassword = false
     @State private var showCheckmark = false
-    @State private var hideText = false
     let viewModel: LoginViewModel
     
     var body: some View {

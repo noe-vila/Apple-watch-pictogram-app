@@ -1,5 +1,5 @@
 //
-//  Task.swift
+//  PictoTask.swift
 //  WatchTFM
 //
 //  Created by Noe Vila Muñoz on 24/5/23.
@@ -8,7 +8,7 @@
 import Foundation
 import SwiftUI
 
-struct Task: Equatable, Codable, Hashable {
+struct PictoTask: Equatable, Codable, Hashable {
     let id: String
     let imageData: String
     let name: String
@@ -60,32 +60,55 @@ struct Task: Equatable, Codable, Hashable {
     }
 }
 
+extension PictoTask {
+    var uiImage: UIImage {
+        UIImage(data: Data(base64Encoded: imageData) ?? Data()) ?? UIImage()
+    }
+
+    var uiAvgColor: UIColor {
+        UIColor.decodeFromData(Data(base64Encoded: avgColorData) ?? Data()) ?? UIColor.white
+    }
+}
+
+extension Date {
+    /// Normaliza la fecha a una hora del día: conserva hora/minuto/segundo y fija el 1/1/2000.
+    func timeOfDay(calendar: Calendar = .current) -> Date {
+        var components = calendar.dateComponents([.hour, .minute, .second], from: self)
+        components.year = 2000
+        components.month = 1
+        components.day = 1
+        return calendar.date(from: components)!
+    }
+}
+
+extension DateFormatter {
+    static let hourMinute: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm"
+        // Igual que el formateador que se creaba en cada llamada: sigue la zona horaria/locale actuales.
+        formatter.timeZone = .autoupdatingCurrent
+        formatter.locale = .autoupdatingCurrent
+        return formatter
+    }()
+}
+
 extension UIColor {
     func encodeToData() -> Data {
         var colorData: Data?
-        if #available(iOS 12.0, *) {
-            do {
-                colorData = try NSKeyedArchiver.archivedData(withRootObject: self, requiringSecureCoding: true)
-            } catch {
-                print("Failed to encode color data: \(error)")
-            }
-        } else {
-            colorData = NSKeyedArchiver.archivedData(withRootObject: self)
+        do {
+            colorData = try NSKeyedArchiver.archivedData(withRootObject: self, requiringSecureCoding: true)
+        } catch {
+            print("Failed to encode color data: \(error)")
         }
         return colorData ?? Data()
     }
     
     static func decodeFromData(_ data: Data) -> UIColor? {
-        if #available(iOS 12.0, *) {
-            do {
-                let color = try NSKeyedUnarchiver.unarchivedObject(ofClass: UIColor.self, from: data)
-                return color
-            } catch {
-                print("Failed to decode color data: \(error)")
-            }
-        } else {
-            let color = NSKeyedUnarchiver.unarchiveObject(with: data) as? UIColor
+        do {
+            let color = try NSKeyedUnarchiver.unarchivedObject(ofClass: UIColor.self, from: data)
             return color
+        } catch {
+            print("Failed to decode color data: \(error)")
         }
         return nil
     }

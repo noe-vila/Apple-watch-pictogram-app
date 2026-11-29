@@ -7,10 +7,6 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		DC160DB82A238F7000CA4F55 /* FirebaseDatabase in Frameworks */ = {isa = PBXBuildFile; productRef = DC160DB72A238F7000CA4F55 /* FirebaseDatabase */; };
-		DC160DBA2A238F7000CA4F55 /* FirebaseDatabaseSwift in Frameworks */ = {isa = PBXBuildFile; productRef = DC160DB92A238F7000CA4F55 /* FirebaseDatabaseSwift */; };
-		DC160DBC2A23906500CA4F55 /* FirebaseDatabase in Frameworks */ = {isa = PBXBuildFile; productRef = DC160DBB2A23906500CA4F55 /* FirebaseDatabase */; };
-		DC160DBE2A23906500CA4F55 /* FirebaseDatabaseSwift in Frameworks */ = {isa = PBXBuildFile; productRef = DC160DBD2A23906500CA4F55 /* FirebaseDatabaseSwift */; };
 		DC160DC02A23951800CA4F55 /* GoogleService-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = DC160DBF2A23951800CA4F55 /* GoogleService-Info.plist */; };
 		DC19889A2A27DBA6007111DA /* ForgotPasswordView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC1988992A27DBA6007111DA /* ForgotPasswordView.swift */; };
 		DC3012362A1A69BD008B5CA3 /* WatchTFMApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC3012352A1A69BD008B5CA3 /* WatchTFMApp.swift */; };
@@ -22,12 +18,16 @@
 		DC30124A2A1A69BF008B5CA3 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC3012492A1A69BF008B5CA3 /* ContentView.swift */; };
 		DC30124C2A1A69C0008B5CA3 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = DC30124B2A1A69C0008B5CA3 /* Assets.xcassets */; };
 		DC30124F2A1A69C0008B5CA3 /* Preview Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = DC30124E2A1A69C0008B5CA3 /* Preview Assets.xcassets */; };
-		DC30125E2A1A6EBE008B5CA3 /* HealthKitManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC30125D2A1A6EBE008B5CA3 /* HealthKitManager.swift */; };
 		DC4731962A2201D800A86DF0 /* TaskView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC4731952A2201D800A86DF0 /* TaskView.swift */; };
 		DC57A4082A23AC5000355B10 /* TaskViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC57A4072A23AC5000355B10 /* TaskViewModel.swift */; };
 		DC57A4092A23AC5000355B10 /* TaskViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC57A4072A23AC5000355B10 /* TaskViewModel.swift */; };
 		DC57A40B2A23AC6500355B10 /* LoginViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC57A40A2A23AC6500355B10 /* LoginViewModel.swift */; };
 		DC57A40C2A23AC6500355B10 /* LoginViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC57A40A2A23AC6500355B10 /* LoginViewModel.swift */; };
+		DCA100010000000000000002 /* AuthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCA100010000000000000001 /* AuthService.swift */; };
+		DCA100010000000000000003 /* AuthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCA100010000000000000001 /* AuthService.swift */; };
+		DCA100020000000000000002 /* TaskService.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCA100020000000000000001 /* TaskService.swift */; };
+		DCA100020000000000000003 /* TaskService.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCA100020000000000000001 /* TaskService.swift */; };
+		DCA100030000000000000002 /* PictogramService.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCA100030000000000000001 /* PictogramService.swift */; };
 		DC68C5722A23CBC600B3804B /* GoogleService-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = DC68C5712A23CBC600B3804B /* GoogleService-Info.plist */; };
 		DC7D9F412A23B2F200558A44 /* LoginView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC7D9F402A23B2F200558A44 /* LoginView.swift */; };
 		DC937EB52A2611F400B7A661 /* TaskRoundedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC937EB42A2611F400B7A661 /* TaskRoundedView.swift */; };
@@ -44,19 +44,31 @@
 		DC96DD3B2A1F6A6300DA6A13 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC96DD3A2A1F6A6300DA6A13 /* SettingsView.swift */; };
 		DCB393142A2CA1DF00C135C1 /* ActionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCB393132A2CA1DF00C135C1 /* ActionsView.swift */; };
 		DCC033D42A21F12100797A52 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCC033D32A21F12100797A52 /* AppDelegate.swift */; };
-		DCC033D82A21F45A00797A52 /* Task.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCC033D72A21F45A00797A52 /* Task.swift */; };
-		DCC033D92A21F45A00797A52 /* Task.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCC033D72A21F45A00797A52 /* Task.swift */; };
+		DCC033D82A21F45A00797A52 /* PictoTask.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCC033D72A21F45A00797A52 /* PictoTask.swift */; };
+		DCC033D92A21F45A00797A52 /* PictoTask.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCC033D72A21F45A00797A52 /* PictoTask.swift */; };
 		DCC340032A247D790097A8C5 /* WatchConnectivityManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCC340022A247D790097A8C5 /* WatchConnectivityManager.swift */; };
 		DCC340042A247D790097A8C5 /* WatchConnectivityManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCC340022A247D790097A8C5 /* WatchConnectivityManager.swift */; };
 		DCEBD9662A22446B00ED16BA /* FirebaseAnalytics in Frameworks */ = {isa = PBXBuildFile; productRef = DCEBD9652A22446B00ED16BA /* FirebaseAnalytics */; };
 		DCEBD9682A22446B00ED16BA /* FirebaseAnalyticsWithoutAdIdSupport in Frameworks */ = {isa = PBXBuildFile; productRef = DCEBD9672A22446B00ED16BA /* FirebaseAnalyticsWithoutAdIdSupport */; };
 		DCEBD96A2A22446B00ED16BA /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = DCEBD9692A22446B00ED16BA /* FirebaseAuth */; };
-		DCEBD96C2A22446B00ED16BA /* FirebaseFirestore in Frameworks */ = {isa = PBXBuildFile; productRef = DCEBD96B2A22446B00ED16BA /* FirebaseFirestore */; };
-		DCEBD9712A235C9A00ED16BA /* FirebaseFirestoreSwift in Frameworks */ = {isa = PBXBuildFile; productRef = DCEBD9702A235C9A00ED16BA /* FirebaseFirestoreSwift */; };
 		DCEBD9782A238BAC00ED16BA /* FirebaseAnalytics in Frameworks */ = {isa = PBXBuildFile; productRef = DCEBD9772A238BAC00ED16BA /* FirebaseAnalytics */; };
 		DCEBD97A2A238BAC00ED16BA /* FirebaseAnalyticsWithoutAdIdSupport in Frameworks */ = {isa = PBXBuildFile; productRef = DCEBD9792A238BAC00ED16BA /* FirebaseAnalyticsWithoutAdIdSupport */; };
 		DCEBD97C2A238BAC00ED16BA /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = DCEBD97B2A238BAC00ED16BA /* FirebaseAuth */; };
 		DCEDF32A2A2937200039D79A /* TaskListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCEDF3292A2937200039D79A /* TaskListView.swift */; };
+		7E57000000000000000000C8 /* TestHelpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E5700000000000000000064 /* TestHelpers.swift */; };
+		7E57000000000000000000C9 /* TaskModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E5700000000000000000065 /* TaskModelTests.swift */; };
+		7E57000000000000000000CA /* TaskViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E5700000000000000000066 /* TaskViewModelTests.swift */; };
+		7E57000000000000000000CB /* TimePercentageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E5700000000000000000067 /* TimePercentageTests.swift */; };
+		7E57000000000000000000CC /* LoginViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E5700000000000000000068 /* LoginViewModelTests.swift */; };
+		7E57000000000000000000D0 /* MockAuthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E5700000000000000000070 /* MockAuthService.swift */; };
+		7E57000000000000000000D1 /* MockTaskService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E5700000000000000000071 /* MockTaskService.swift */; };
+		7E57000000000000000000D2 /* MockPictogramService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E5700000000000000000072 /* MockPictogramService.swift */; };
+		7E57000000000000000000D3 /* StubURLProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E5700000000000000000073 /* StubURLProtocol.swift */; };
+		7E57000000000000000000D4 /* FirebaseTaskServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E5700000000000000000074 /* FirebaseTaskServiceTests.swift */; };
+		7E57000000000000000000D5 /* TaskViewModelServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E5700000000000000000075 /* TaskViewModelServiceTests.swift */; };
+		7E57000000000000000000D6 /* LoginViewModelAuthTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E5700000000000000000076 /* LoginViewModelAuthTests.swift */; };
+		7E57000000000000000000D7 /* SearchViewModelServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E5700000000000000000077 /* SearchViewModelServiceTests.swift */; };
+		7E57000000000000000000CD /* SearchViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E5700000000000000000069 /* SearchViewModelTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -66,6 +78,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = DC3012412A1A69BF008B5CA3;
 			remoteInfo = "WatchTFM Watch App";
+		};
+		7E5700000000000000000002 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = DC30122A2A1A69BD008B5CA3 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = DC3012312A1A69BD008B5CA3;
+			remoteInfo = WatchTFM;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -99,10 +118,12 @@
 		DC30125A2A1A6A9C008B5CA3 /* WatchTFM.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = WatchTFM.entitlements; sourceTree = "<group>"; };
 		DC30125B2A1A6B07008B5CA3 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		DC30125C2A1A6B38008B5CA3 /* WatchTFM Watch App.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "WatchTFM Watch App.entitlements"; sourceTree = "<group>"; };
-		DC30125D2A1A6EBE008B5CA3 /* HealthKitManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthKitManager.swift; sourceTree = "<group>"; };
 		DC4731952A2201D800A86DF0 /* TaskView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskView.swift; sourceTree = "<group>"; };
 		DC57A4072A23AC5000355B10 /* TaskViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskViewModel.swift; sourceTree = "<group>"; };
 		DC57A40A2A23AC6500355B10 /* LoginViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginViewModel.swift; sourceTree = "<group>"; };
+		DCA100010000000000000001 /* AuthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthService.swift; sourceTree = "<group>"; };
+		DCA100020000000000000001 /* TaskService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskService.swift; sourceTree = "<group>"; };
+		DCA100030000000000000001 /* PictogramService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PictogramService.swift; sourceTree = "<group>"; };
 		DC68C5712A23CBC600B3804B /* GoogleService-Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; path = "GoogleService-Info.plist"; sourceTree = "<group>"; };
 		DC7D9F402A23B2F200558A44 /* LoginView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginView.swift; sourceTree = "<group>"; };
 		DC937EB42A2611F400B7A661 /* TaskRoundedView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskRoundedView.swift; sourceTree = "<group>"; };
@@ -119,9 +140,24 @@
 		DC96DD3A2A1F6A6300DA6A13 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		DCB393132A2CA1DF00C135C1 /* ActionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActionsView.swift; sourceTree = "<group>"; };
 		DCC033D32A21F12100797A52 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
-		DCC033D72A21F45A00797A52 /* Task.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Task.swift; sourceTree = "<group>"; };
+		DCC033D72A21F45A00797A52 /* PictoTask.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PictoTask.swift; sourceTree = "<group>"; };
 		DCC340022A247D790097A8C5 /* WatchConnectivityManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchConnectivityManager.swift; sourceTree = "<group>"; };
 		DCEDF3292A2937200039D79A /* TaskListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskListView.swift; sourceTree = "<group>"; };
+		7E5700000000000000000064 /* TestHelpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestHelpers.swift; sourceTree = "<group>"; };
+		7E5700000000000000000065 /* TaskModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskModelTests.swift; sourceTree = "<group>"; };
+		7E5700000000000000000066 /* TaskViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskViewModelTests.swift; sourceTree = "<group>"; };
+		7E5700000000000000000067 /* TimePercentageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimePercentageTests.swift; sourceTree = "<group>"; };
+		7E5700000000000000000068 /* LoginViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginViewModelTests.swift; sourceTree = "<group>"; };
+		7E5700000000000000000070 /* MockAuthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MockAuthService.swift; sourceTree = "<group>"; };
+		7E5700000000000000000071 /* MockTaskService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MockTaskService.swift; sourceTree = "<group>"; };
+		7E5700000000000000000072 /* MockPictogramService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MockPictogramService.swift; sourceTree = "<group>"; };
+		7E5700000000000000000073 /* StubURLProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StubURLProtocol.swift; sourceTree = "<group>"; };
+		7E5700000000000000000074 /* FirebaseTaskServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirebaseTaskServiceTests.swift; sourceTree = "<group>"; };
+		7E5700000000000000000075 /* TaskViewModelServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskViewModelServiceTests.swift; sourceTree = "<group>"; };
+		7E5700000000000000000076 /* LoginViewModelAuthTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginViewModelAuthTests.swift; sourceTree = "<group>"; };
+		7E5700000000000000000077 /* SearchViewModelServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchViewModelServiceTests.swift; sourceTree = "<group>"; };
+		7E5700000000000000000069 /* SearchViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchViewModelTests.swift; sourceTree = "<group>"; };
+		7E5700000000000000000001 /* WatchTFMTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = WatchTFMTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -129,11 +165,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				DC160DBE2A23906500CA4F55 /* FirebaseDatabaseSwift in Frameworks */,
-				DC160DBC2A23906500CA4F55 /* FirebaseDatabase in Frameworks */,
-				DCEBD9712A235C9A00ED16BA /* FirebaseFirestoreSwift in Frameworks */,
 				DCEBD9662A22446B00ED16BA /* FirebaseAnalytics in Frameworks */,
-				DCEBD96C2A22446B00ED16BA /* FirebaseFirestore in Frameworks */,
 				DCEBD96A2A22446B00ED16BA /* FirebaseAuth in Frameworks */,
 				DCEBD9682A22446B00ED16BA /* FirebaseAnalyticsWithoutAdIdSupport in Frameworks */,
 			);
@@ -143,11 +175,16 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				DC160DBA2A238F7000CA4F55 /* FirebaseDatabaseSwift in Frameworks */,
 				DCEBD9782A238BAC00ED16BA /* FirebaseAnalytics in Frameworks */,
 				DCEBD97C2A238BAC00ED16BA /* FirebaseAuth in Frameworks */,
-				DC160DB82A238F7000CA4F55 /* FirebaseDatabase in Frameworks */,
 				DCEBD97A2A238BAC00ED16BA /* FirebaseAnalyticsWithoutAdIdSupport in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7E5700000000000000000003 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -162,6 +199,7 @@
 				DCC033DA2A21F47B00797A52 /* Model */,
 				DC3012342A1A69BD008B5CA3 /* WatchTFM */,
 				DC3012462A1A69BF008B5CA3 /* WatchTFM Watch App */,
+				7E5700000000000000000004 /* WatchTFMTests */,
 				DC3012332A1A69BD008B5CA3 /* Products */,
 				DCEBD96F2A235C9A00ED16BA /* Frameworks */,
 			);
@@ -172,6 +210,7 @@
 			children = (
 				DC3012322A1A69BD008B5CA3 /* WatchTFM.app */,
 				DC3012422A1A69BF008B5CA3 /* WatchTFM Watch App.app */,
+				7E5700000000000000000001 /* WatchTFMTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -206,9 +245,7 @@
 				DC68C5712A23CBC600B3804B /* GoogleService-Info.plist */,
 				DC30125C2A1A6B38008B5CA3 /* WatchTFM Watch App.entitlements */,
 				DC3012472A1A69BF008B5CA3 /* WatchTFMApp.swift */,
-				DC30125D2A1A6EBE008B5CA3 /* HealthKitManager.swift */,
 				DC96DD212A1D31A500DA6A13 /* Views */,
-				DC96DD242A1D31FA00DA6A13 /* Models */,
 				DC30124B2A1A69C0008B5CA3 /* Assets.xcassets */,
 				DC30124D2A1A69C0008B5CA3 /* Preview Content */,
 			);
@@ -228,6 +265,8 @@
 			children = (
 				DC57A4072A23AC5000355B10 /* TaskViewModel.swift */,
 				DC57A40A2A23AC6500355B10 /* LoginViewModel.swift */,
+				DCA100010000000000000001 /* AuthService.swift */,
+				DCA100020000000000000001 /* TaskService.swift */,
 			);
 			path = ViewModels;
 			sourceTree = "<group>";
@@ -268,21 +307,15 @@
 			isa = PBXGroup;
 			children = (
 				DC96DD302A1E25F100DA6A13 /* SearchViewModel.swift */,
+				DCA100030000000000000001 /* PictogramService.swift */,
 			);
 			path = ViewModel;
-			sourceTree = "<group>";
-		};
-		DC96DD242A1D31FA00DA6A13 /* Models */ = {
-			isa = PBXGroup;
-			children = (
-			);
-			path = Models;
 			sourceTree = "<group>";
 		};
 		DCC033DA2A21F47B00797A52 /* Model */ = {
 			isa = PBXGroup;
 			children = (
-				DCC033D72A21F45A00797A52 /* Task.swift */,
+				DCC033D72A21F45A00797A52 /* PictoTask.swift */,
 			);
 			path = Model;
 			sourceTree = "<group>";
@@ -292,6 +325,35 @@
 			children = (
 			);
 			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		7E5700000000000000000004 /* WatchTFMTests */ = {
+			isa = PBXGroup;
+			children = (
+				7E5700000000000000000064 /* TestHelpers.swift */,
+				7E5700000000000000000065 /* TaskModelTests.swift */,
+				7E5700000000000000000066 /* TaskViewModelTests.swift */,
+				7E5700000000000000000067 /* TimePercentageTests.swift */,
+				7E5700000000000000000068 /* LoginViewModelTests.swift */,
+				7E5700000000000000000069 /* SearchViewModelTests.swift */,
+				7E5700000000000000000010 /* Mocks */,
+				7E5700000000000000000074 /* FirebaseTaskServiceTests.swift */,
+				7E5700000000000000000075 /* TaskViewModelServiceTests.swift */,
+				7E5700000000000000000076 /* LoginViewModelAuthTests.swift */,
+				7E5700000000000000000077 /* SearchViewModelServiceTests.swift */,
+			);
+			path = WatchTFMTests;
+			sourceTree = "<group>";
+		};
+		7E5700000000000000000010 /* Mocks */ = {
+			isa = PBXGroup;
+			children = (
+				7E5700000000000000000070 /* MockAuthService.swift */,
+				7E5700000000000000000071 /* MockTaskService.swift */,
+				7E5700000000000000000072 /* MockPictogramService.swift */,
+				7E5700000000000000000073 /* StubURLProtocol.swift */,
+			);
+			path = Mocks;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -316,10 +378,6 @@
 				DCEBD9652A22446B00ED16BA /* FirebaseAnalytics */,
 				DCEBD9672A22446B00ED16BA /* FirebaseAnalyticsWithoutAdIdSupport */,
 				DCEBD9692A22446B00ED16BA /* FirebaseAuth */,
-				DCEBD96B2A22446B00ED16BA /* FirebaseFirestore */,
-				DCEBD9702A235C9A00ED16BA /* FirebaseFirestoreSwift */,
-				DC160DBB2A23906500CA4F55 /* FirebaseDatabase */,
-				DC160DBD2A23906500CA4F55 /* FirebaseDatabaseSwift */,
 			);
 			productName = WatchTFM;
 			productReference = DC3012322A1A69BD008B5CA3 /* WatchTFM.app */;
@@ -342,12 +400,28 @@
 				DCEBD9772A238BAC00ED16BA /* FirebaseAnalytics */,
 				DCEBD9792A238BAC00ED16BA /* FirebaseAnalyticsWithoutAdIdSupport */,
 				DCEBD97B2A238BAC00ED16BA /* FirebaseAuth */,
-				DC160DB72A238F7000CA4F55 /* FirebaseDatabase */,
-				DC160DB92A238F7000CA4F55 /* FirebaseDatabaseSwift */,
 			);
 			productName = "WatchTFM Watch App";
 			productReference = DC3012422A1A69BF008B5CA3 /* WatchTFM Watch App.app */;
 			productType = "com.apple.product-type.application";
+		};
+		7E5700000000000000000005 /* WatchTFMTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7E570000000000000000000B /* Build configuration list for PBXNativeTarget "WatchTFMTests" */;
+			buildPhases = (
+				7E5700000000000000000007 /* Sources */,
+				7E5700000000000000000003 /* Frameworks */,
+				7E5700000000000000000006 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				7E5700000000000000000008 /* PBXTargetDependency */,
+			);
+			name = WatchTFMTests;
+			productName = WatchTFMTests;
+			productReference = 7E5700000000000000000001 /* WatchTFMTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
 		};
 /* End PBXNativeTarget section */
 
@@ -364,6 +438,9 @@
 					};
 					DC3012412A1A69BF008B5CA3 = {
 						CreatedOnToolsVersion = 14.3;
+					};
+					7E5700000000000000000005 = {
+						TestTargetID = DC3012312A1A69BD008B5CA3;
 					};
 				};
 			};
@@ -385,6 +462,7 @@
 			targets = (
 				DC3012312A1A69BD008B5CA3 /* WatchTFM */,
 				DC3012412A1A69BF008B5CA3 /* WatchTFM Watch App */,
+				7E5700000000000000000005 /* WatchTFMTests */,
 			);
 		};
 /* End PBXProject section */
@@ -407,6 +485,13 @@
 				DC68C5722A23CBC600B3804B /* GoogleService-Info.plist in Resources */,
 				DC30124F2A1A69C0008B5CA3 /* Preview Assets.xcassets in Resources */,
 				DC30124C2A1A69C0008B5CA3 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7E5700000000000000000006 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -433,8 +518,11 @@
 				DC96DD392A1F637D00DA6A13 /* AuthorView.swift in Sources */,
 				DC96DD312A1E25F100DA6A13 /* SearchViewModel.swift in Sources */,
 				DC96DD2D2A1E011100DA6A13 /* HomeView.swift in Sources */,
-				DCC033D82A21F45A00797A52 /* Task.swift in Sources */,
+				DCC033D82A21F45A00797A52 /* PictoTask.swift in Sources */,
 				DC57A40B2A23AC6500355B10 /* LoginViewModel.swift in Sources */,
+				DCA100010000000000000002 /* AuthService.swift in Sources */,
+				DCA100020000000000000002 /* TaskService.swift in Sources */,
+				DCA100030000000000000002 /* PictogramService.swift in Sources */,
 				DC3012362A1A69BD008B5CA3 /* WatchTFMApp.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -445,16 +533,38 @@
 			files = (
 				DC30124A2A1A69BF008B5CA3 /* ContentView.swift in Sources */,
 				DC57A4092A23AC5000355B10 /* TaskViewModel.swift in Sources */,
-				DC30125E2A1A6EBE008B5CA3 /* HealthKitManager.swift in Sources */,
 				DCEDF32A2A2937200039D79A /* TaskListView.swift in Sources */,
 				DCB393142A2CA1DF00C135C1 /* ActionsView.swift in Sources */,
 				DC937EB52A2611F400B7A661 /* TaskRoundedView.swift in Sources */,
 				DC7D9F412A23B2F200558A44 /* LoginView.swift in Sources */,
 				DCC340042A247D790097A8C5 /* WatchConnectivityManager.swift in Sources */,
-				DCC033D92A21F45A00797A52 /* Task.swift in Sources */,
+				DCC033D92A21F45A00797A52 /* PictoTask.swift in Sources */,
 				DC57A40C2A23AC6500355B10 /* LoginViewModel.swift in Sources */,
+				DCA100010000000000000003 /* AuthService.swift in Sources */,
+				DCA100020000000000000003 /* TaskService.swift in Sources */,
 				DC4731962A2201D800A86DF0 /* TaskView.swift in Sources */,
 				DC3012482A1A69BF008B5CA3 /* WatchTFMApp.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7E5700000000000000000007 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7E57000000000000000000C8 /* TestHelpers.swift in Sources */,
+				7E57000000000000000000C9 /* TaskModelTests.swift in Sources */,
+				7E57000000000000000000CA /* TaskViewModelTests.swift in Sources */,
+				7E57000000000000000000CB /* TimePercentageTests.swift in Sources */,
+				7E57000000000000000000CC /* LoginViewModelTests.swift in Sources */,
+				7E57000000000000000000CD /* SearchViewModelTests.swift in Sources */,
+				7E57000000000000000000D0 /* MockAuthService.swift in Sources */,
+				7E57000000000000000000D1 /* MockTaskService.swift in Sources */,
+				7E57000000000000000000D2 /* MockPictogramService.swift in Sources */,
+				7E57000000000000000000D3 /* StubURLProtocol.swift in Sources */,
+				7E57000000000000000000D4 /* FirebaseTaskServiceTests.swift in Sources */,
+				7E57000000000000000000D5 /* TaskViewModelServiceTests.swift in Sources */,
+				7E57000000000000000000D6 /* LoginViewModelAuthTests.swift in Sources */,
+				7E57000000000000000000D7 /* SearchViewModelServiceTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -465,6 +575,11 @@
 			isa = PBXTargetDependency;
 			target = DC3012412A1A69BF008B5CA3 /* WatchTFM Watch App */;
 			targetProxy = DC3012442A1A69BF008B5CA3 /* PBXContainerItemProxy */;
+		};
+		7E5700000000000000000008 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = DC3012312A1A69BD008B5CA3 /* WatchTFM */;
+			targetProxy = 7E5700000000000000000002 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -720,6 +835,47 @@
 			};
 			name = Release;
 		};
+		7E5700000000000000000009 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 52LV89FW25;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.4;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.noevila.WatchTFMTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/WatchTFM.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/WatchTFM";
+			};
+			name = Debug;
+		};
+		7E570000000000000000000A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 52LV89FW25;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.4;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.noevila.WatchTFMTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/WatchTFM.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/WatchTFM";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -750,6 +906,15 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		7E570000000000000000000B /* Build configuration list for PBXNativeTarget "WatchTFMTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7E5700000000000000000009 /* Debug */,
+				7E570000000000000000000A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
@@ -764,26 +929,6 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		DC160DB72A238F7000CA4F55 /* FirebaseDatabase */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = DCEBD9642A22446B00ED16BA /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
-			productName = FirebaseDatabase;
-		};
-		DC160DB92A238F7000CA4F55 /* FirebaseDatabaseSwift */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = DCEBD9642A22446B00ED16BA /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
-			productName = FirebaseDatabaseSwift;
-		};
-		DC160DBB2A23906500CA4F55 /* FirebaseDatabase */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = DCEBD9642A22446B00ED16BA /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
-			productName = FirebaseDatabase;
-		};
-		DC160DBD2A23906500CA4F55 /* FirebaseDatabaseSwift */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = DCEBD9642A22446B00ED16BA /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
-			productName = FirebaseDatabaseSwift;
-		};
 		DCEBD9652A22446B00ED16BA /* FirebaseAnalytics */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = DCEBD9642A22446B00ED16BA /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
@@ -798,16 +943,6 @@
 			isa = XCSwiftPackageProductDependency;
 			package = DCEBD9642A22446B00ED16BA /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
 			productName = FirebaseAuth;
-		};
-		DCEBD96B2A22446B00ED16BA /* FirebaseFirestore */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = DCEBD9642A22446B00ED16BA /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
-			productName = FirebaseFirestore;
-		};
-		DCEBD9702A235C9A00ED16BA /* FirebaseFirestoreSwift */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = DCEBD9642A22446B00ED16BA /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
-			productName = FirebaseFirestoreSwift;
 		};
 		DCEBD9772A238BAC00ED16BA /* FirebaseAnalytics */ = {
 			isa = XCSwiftPackageProductDependency;

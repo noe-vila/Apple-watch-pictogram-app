@@ -8,17 +8,14 @@
 import SwiftUI
 
 struct ActionsView: View {
-    @Binding var task: Task
+    @Binding var task: PictoTask
     @Binding var shouldPresentActions: Bool
     @EnvironmentObject var taskViewModel: TaskViewModel
     
     var body: some View {
         VStack(spacing: 20) {
             HStack(spacing: 20) {
-                Image(systemName: "xmark.circle.fill")
-                    .resizable()
-                    .scaledToFit()
-                    .foregroundColor(.red)
+                actionIcon("xmark.circle.fill", color: .red)
                     .onTapGesture {
                         taskViewModel.finishTask(task: task, isSuccess: false)
                         taskViewModel.setTaskDone(task: task)
@@ -26,10 +23,7 @@ struct ActionsView: View {
                         shouldPresentActions = false
                     }
 
-                Image(systemName: "checkmark.circle.fill")
-                    .resizable()
-                    .scaledToFit()
-                    .foregroundColor(.green)
+                actionIcon("checkmark.circle.fill", color: .green)
                     .onTapGesture {
                         taskViewModel.finishTask(task: task, isSuccess: true)
                         taskViewModel.setTaskDone(task: task)
@@ -41,15 +35,9 @@ struct ActionsView: View {
             
             HStack(spacing: 20) {
                 
-                Image(systemName: "questionmark.circle.fill")
-                    .resizable()
-                    .scaledToFit()
-                    .foregroundColor(.purple)
-    
-                Image(systemName: "arrow.uturn.down.circle.fill")
-                    .resizable()
-                    .scaledToFit()
-                    .foregroundColor(.gray)
+                actionIcon("questionmark.circle.fill", color: .purple)
+
+                actionIcon("arrow.uturn.down.circle.fill", color: .gray)
                     .onTapGesture {
                         shouldPresentActions = false
                     }
@@ -57,5 +45,12 @@ struct ActionsView: View {
         }
         .navigationTitle("Acciones".uppercased())
         .padding(.top)
+    }
+
+    private func actionIcon(_ systemName: String, color: Color) -> some View {
+        Image(systemName: systemName)
+            .resizable()
+            .scaledToFit()
+            .foregroundColor(color)
     }
 }

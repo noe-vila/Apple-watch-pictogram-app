@@ -7,7 +7,7 @@ struct LoginView: View {
     @State private var isAuthenticationSuccessful = false
     @State private var isProfileLogin = false
     @State private var isRegister = false
-    @State private var isFaceId = UserDefaults.standard.bool(forKey: "isFaceIdEnabled")
+    @State private var isFaceId = UserDefaults.standard.bool(forKey: DefaultsKey.isFaceIdEnabled)
     @State private var showForgotPassword = false
     
     var body: some View {
@@ -16,43 +16,14 @@ struct LoginView: View {
             if !isProfileLogin {
                 TitleView(isRegister: isRegister)
             }
-            Group {
-                if !isRegister {
-                    if !viewModel.isLoggedIn {
-                        EmailView(email: $viewModel.email)
-                    }
-                    if !viewModel.isLoggedIn || !viewModel.isProfileLoggedIn && !isFaceId {
-                        PasswordView(password: $viewModel.password)
-                    }
-                }
-            if viewModel.isLoggedIn {
-                BiometricToggleView(isFaceId: $isFaceId)
-            }
-            }
+            loginFields
             LoginButtonView(taskViewModel: taskViewModel, isRegister: $isRegister, isFaceId: $isFaceId, isAuthenticationSuccessful: isAuthenticationSuccessful, viewModel: viewModel)
-            if !isRegister && !viewModel.isLoggedIn {
-                HStack {
-                    ForgotPasswordTextView()
-                        .onTapGesture {
-                            showForgotPassword = true
-                        }
-                    Spacer()
-                }
-            }
+            forgotPasswordRow
             Spacer()
             if !isProfileLogin {
                 NoAccountView(isRegister: isRegister)
             }
-            Group {
-                if isRegister {
-                    if !viewModel.isLoggedIn {
-                        EmailView(email: $viewModel.email)
-                    }
-                    if !viewModel.isLoggedIn || !viewModel.isProfileLoggedIn && !isFaceId {
-                        PasswordView(password: $viewModel.password)
-                    }
-                }
-            }
+            registerFields
             if !viewModel.isLoggedIn {
                 SignUpButtonView(isRegister: $isRegister, viewModel: viewModel)
             }
@@ -66,6 +37,47 @@ struct LoginView: View {
             showForgotPassword = false
         }) {
             ForgotPasswordView(viewModel: viewModel, showForgotPassword: $showForgotPassword)
+        }
+    }
+
+    /// Campos de email/contraseña; se muestran arriba (login) o abajo (registro).
+    @ViewBuilder private var credentialFields: some View {
+        if !viewModel.isLoggedIn {
+            EmailView(email: $viewModel.email)
+        }
+        if !viewModel.isLoggedIn || !viewModel.isProfileLoggedIn && !isFaceId {
+            PasswordView(password: $viewModel.password)
+        }
+    }
+
+    private var loginFields: some View {
+        Group {
+            if !isRegister {
+                credentialFields
+            }
+            if viewModel.isLoggedIn {
+                BiometricToggleView(isFaceId: $isFaceId)
+            }
+        }
+    }
+
+    @ViewBuilder private var forgotPasswordRow: some View {
+        if !isRegister && !viewModel.isLoggedIn {
+            HStack {
+                ForgotPasswordTextView()
+                    .onTapGesture {
+                        showForgotPassword = true
+                    }
+                Spacer()
+            }
+        }
+    }
+
+    private var registerFields: some View {
+        Group {
+            if isRegister {
+                credentialFields
+            }
         }
     }
 }
@@ -138,25 +150,7 @@ struct BiometricToggleView: View {
     }
     
     func biometricTypeText() -> String {
-        let context = LAContext()
-        var error: NSError?
-        
-        if context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) {
-            if #available(iOS 11.0, *) {
-                switch context.biometryType {
-                case .faceID:
-                    return "Usar Face ID"
-                case .touchID:
-                    return "Usar Touch ID"
-                default:
-                    return "Usar Biometrics"
-                }
-            } else {
-                return "Usar Biometrics"
-            }
-        } else {
-            return "Dispositivo no soportado"
-        }
+        return BiometricAuthenticator().biometryLabel()
     }
 }
 
@@ -192,7 +186,7 @@ struct LoginButtonView: View {
                     pulsed = false
                 }
             }
-            UserDefaults.standard.set(isFaceId, forKey: "isFaceIdEnabled")
+            UserDefaults.standard.set(isFaceId, forKey: DefaultsKey.isFaceIdEnabled)
         }) {
             if pulsed {
                 ProgressView()
@@ -220,31 +214,21 @@ struct LoginButtonView: View {
             return
         }
         
-        let context = LAContext()
-        var error: NSError?
-        
-        if context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) {
-            let reason = "Autenticación requerida"
-            context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason) { success, authenticationError in
-                DispatchQueue.main.async {
-                    if success {
-                        isAuthenticationSuccessful = true
-                        UserDefaults.standard.set(true, forKey: "isFaceIdEnabled")
-                        viewModel.faceIDProfileLogin()
-                    } else {
-                        fallbackToPassword()
-                    }
-                }
+        BiometricAuthenticator().authenticate(reason: "Autenticación requerida") { success in
+            if success {
+                isAuthenticationSuccessful = true
+                UserDefaults.standard.set(true, forKey: DefaultsKey.isFaceIdEnabled)
+                viewModel.faceIDProfileLogin()
+            } else {
+                fallbackToPassword()
             }
-        } else {
-            fallbackToPassword()
         }
     }
     
     private func fallbackToPassword() {
         isAuthenticationSuccessful = false
         isFaceId = false
-        UserDefaults.standard.set(false, forKey: "isFaceIdEnabled")
+        UserDefaults.standard.set(false, forKey: DefaultsKey.isFaceIdEnabled)
     }
 }
 
@@ -296,6 +280,44 @@ struct SignUpButtonView: View {
         .padding()
         .alert(item: $viewModel.error) { error in
             Alert(title: Text("Error"), message: Text(error.message), dismissButton: .default(Text("OK")))
+        }
+    }
+}
+
+/// Encapsula `LAContext`: se crea un contexto nuevo en cada llamada.
+struct BiometricAuthenticator {
+    func biometryLabel() -> String {
+        let context = LAContext()
+        var error: NSError?
+        
+        if context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) {
+            switch context.biometryType {
+            case .faceID:
+                return "Usar Face ID"
+            case .touchID:
+                return "Usar Touch ID"
+            default:
+                return "Usar Biometrics"
+            }
+        } else {
+            return "Dispositivo no soportado"
+        }
+    }
+    
+    /// Si la biometría no está disponible, llama a `completion(false)` de forma síncrona.
+    /// Si no, evalúa la política y entrega el resultado en la cola principal.
+    func authenticate(reason: String, completion: @escaping (Bool) -> Void) {
+        let context = LAContext()
+        var error: NSError?
+        
+        if context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) {
+            context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason) { success, authenticationError in
+                DispatchQueue.main.async {
+                    completion(success)
+                }
+            }
+        } else {
+            completion(false)
         }
     }
 }

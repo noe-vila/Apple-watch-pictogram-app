@@ -18,60 +18,24 @@ class SearchViewModel: ObservableObject {
     @Published var searchText = ""
     @Published var searchResults: [PictogramResult] = []
     @Published var isSearching = false
-    
-    private struct Pictogram: Codable {
-        let _id: Int
+    private let service: PictogramServiceProtocol
+
+    init(service: PictogramServiceProtocol = ArasaacPictogramService()) {
+        self.service = service
     }
-    
+
     func performSearch() {
-        guard let encodedText = searchText.lowercased().addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
-              let url = URL(string: "https://api.arasaac.org/api/pictograms/es/search/\(encodedText)") else {
+        guard let url = service.searchURL(for: searchText) else {
             return
         }
-        
+
         isSearching = true
-        
-        let task = URLSession.shared.dataTask(with: url) { data, response, error in
-            guard let data = data else {
-                DispatchQueue.main.async {
-                    self.isSearching = false
-                }
-                return
-            }
-            
-            do {
-                let searchResults = try JSONDecoder().decode([Pictogram].self, from: data)
-                                
-                DispatchQueue.global().async {
-                    let pictogramResults = searchResults.compactMap { (pictogram: Pictogram) -> PictogramResult? in
-                        guard let imageUrlString = self.getImageURLString(for: pictogram),
-                              let url = URL(string: imageUrlString),
-                              let data = try? Data(contentsOf: url),
-                              let image = UIImage(data: data) else {
-                            return nil
-                        }
-                        
-                        let pictogramResult = PictogramResult(id: pictogram._id, image: image, imageURL: imageUrlString)
-                        return pictogramResult
-                    }
-                    
-                    DispatchQueue.main.async {
-                        self.isSearching = false
-                        self.searchResults = pictogramResults
-                    }
-                }
-            } catch {
-                print("Error: \(error)")
-                DispatchQueue.main.async {
-                    self.isSearching = false
-                }
+
+        service.fetchPictograms(at: url) { results in
+            self.isSearching = false
+            if let results = results {
+                self.searchResults = results
             }
         }
-        
-        task.resume()
-    }
-    
-    private func getImageURLString(for pictogram: Pictogram) -> String? {
-        return "https://api.arasaac.org/api/pictograms/\(pictogram._id)?download=false"
     }
 }

@@ -7,8 +7,6 @@
 
 import UIKit
 import WatchConnectivity
-import SwiftUI
-import Firebase
 
 class AppDelegate: NSObject, UIApplicationDelegate, WCSessionDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {

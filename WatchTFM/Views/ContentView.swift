@@ -12,9 +12,8 @@ struct ContentView: View {
     @StateObject private var loginViewModel = LoginViewModel()
     @StateObject private var searchViewModel = SearchViewModel()
     @State private var isEditing = false
-    @State private var selectedTab: String = "Home"
+    @State private var selectedTab: AppTab = .home
     @State private var isPresentingAddView = false
-    @State private var selectedImage: UIImage? = nil
     @State private var refreshHome: Bool = false
     
     @ObservedObject private var connectivityManager = WatchConnectivityManager.shared
@@ -23,20 +22,18 @@ struct ContentView: View {
         NavigationView {
             if loginViewModel.isLoggedIn {
                 VStack {
-                    if selectedTab == "Home" || selectedTab == "Add" {
+                    if selectedTab == .home || selectedTab == .add {
                         HomeView(taskViewModel: taskViewModel, isEditing: $isEditing, refreshHome: $refreshHome)
                             .animation(.default, value: isEditing)
-                    } else if selectedTab == "Search" {
-                        SearchView(viewModel: searchViewModel, onImageSelected: { pictogramResult in
-                            selectedImage = pictogramResult.image
-                        })
-                    } else if selectedTab == "Profile" {
+                    } else if selectedTab == .search {
+                        SearchView(viewModel: searchViewModel, onImageSelected: { _ in })
+                    } else if selectedTab == .profile {
                         ProfileView(viewModel: loginViewModel, taskViewModel: taskViewModel)
                             .onAppear {
                                 loginViewModel.profileLogout()
                             }
                             .onDisappear {
-                                selectedTab = "Home"
+                                selectedTab = .home
                             }
                     } else {
                         Spacer()
@@ -53,7 +50,7 @@ struct ContentView: View {
                 .environmentObject(taskViewModel)
                 .navigationBarHidden(false)
                 .sheet(isPresented: $isPresentingAddView, onDismiss: {
-                    selectedTab = "Home"
+                    selectedTab = .home
                     WatchConnectivityManager.shared.send("Hello from the phone")
                 }) {
                     AddView(taskViewModel: taskViewModel,
@@ -61,7 +58,7 @@ struct ContentView: View {
                             refreshHome: $refreshHome)
                 }
                 .onChange(of: selectedTab) { newTab in
-                    isPresentingAddView = newTab == "Add"
+                    isPresentingAddView = newTab == .add
                 }
                 .onAppear(){
                     refreshHome.toggle()

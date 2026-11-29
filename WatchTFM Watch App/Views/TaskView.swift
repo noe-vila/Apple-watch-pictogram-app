@@ -8,7 +8,7 @@
 import SwiftUI
 
 struct TaskView: View {
-    @State var task: Task
+    @State var task: PictoTask
     @State var shouldPresentActions = false
     @EnvironmentObject var taskViewModel: TaskViewModel
     

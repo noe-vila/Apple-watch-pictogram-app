@@ -8,7 +8,6 @@
 import SwiftUI
 
 struct LoginView: View {
-    @State private var email: String = ""
     @StateObject var viewModel: LoginViewModel
     @Binding var refreshHome: Bool
     

@@ -6,13 +6,11 @@
 //
 
 import SwiftUI
-import CoreImage
 
 struct AddView: View {
     @Environment(\.colorScheme) var colorScheme: ColorScheme
     @State private var taskName = ""
     @State private var selectedImage: Image? = Image(systemName: "figure.wave")
-    @State private var selectedImageURL: String = ""
     @State private var selectedImageData: Data = Data()
     @State private var showingImageSearcher = false
     @State private var zeroTime = Calendar.current.startOfDay(for: .now)
@@ -21,7 +19,7 @@ struct AddView: View {
     @State private var isStartTimeModified = false
     @State private var isFormValid = false
     @State private var showOverlapAlert: Bool = false
-    @State private var overlapedTask: String = ""
+    @State private var overlappedTask: String = ""
     @State private var avgColor: UIColor = UIColor.white
     var taskViewModel: TaskViewModel
     @StateObject var searchViewModel = SearchViewModel()
@@ -32,87 +30,12 @@ struct AddView: View {
     var body: some View {
         VStack (spacing: 50) {
             Spacer()
-            VStack (spacing: 5) {
-                TextField("", text: $taskName)
-                    .placeholder(when: taskName.isEmpty) {
-                        Text("Nombre de la tarea".uppercased())
-                    }
-                    .keyboardType(.default)
-                    .submitLabel(.done)
-                    .onSubmit {
-                        searchViewModel.searchText = taskName
-                        searchViewModel.performSearch()
-                    }
-                Divider()
-            }
-            .foregroundColor(taskName.isEmpty ? .secondary : .primary)
-            
-            VStack (spacing: 5) {
-                Button(action: {
-                    if !taskName.isEmpty {
-                        searchViewModel.searchText = taskName
-                        searchViewModel.performSearch()
-                    }
-                    showingImageSearcher = true
-                    self.endTextEditing()
-                }) {
-                    HStack {
-                        Text(selectedImage != nil && selectedImage != Image(systemName: "figure.wave") ? "Pictograma".uppercased() : "Buscar Pictograma".uppercased())
-                            .cornerRadius(10)
-                            .padding(.bottom, -25)
-                        
-                        Spacer()
-                        
-                        if let image = selectedImage {
-                            image
-                                .resizable()
-                                .aspectRatio(contentMode: .fit)
-                                .frame(width: 50, height: 50)
-                                .cornerRadius(10)
-                        }
-                    }
-                }
-                Divider()
-            }
-            .foregroundColor(selectedImage != nil && selectedImage != Image(systemName: "figure.wave") ? .primary : .secondary)
-            
-            
-            VStack (spacing: 5) {
-                DatePicker("Hora de comienzo".uppercased(), selection: $startTime, displayedComponents: [.hourAndMinute])
-                Divider()
-            }
-            .foregroundColor(startTime > zeroTime || endTime > startTime ? .primary : .secondary)
-            
-            VStack (spacing: 5) {
-                DatePicker("Hora de fin".uppercased(), selection: $endTime, displayedComponents: [.hourAndMinute])
-                Divider()
-            }
-            .foregroundColor(endTime > startTime ? .primary : .secondary)
-            
+            taskNameField
+            pictogramField
+            startTimeField
+            endTimeField
             Spacer()
-            
-            Button(action: {
-                performForm()
-            }) {
-                Text("Guardar".uppercased())
-                    .frame(maxWidth: .infinity)
-                    .padding()
-                    .font(.headline)
-                    .background(isFormValid ? Color.primary : Color.gray)
-                    .foregroundColor(
-                        isFormValid ?
-                            (colorScheme == .light ? .white : .black) :
-                            (colorScheme == .light ? .black : .white)
-                    )
-                    .cornerRadius(5)
-            }
-            .disabled(!isFormValid)
-            .alert(isPresented: $showOverlapAlert) {
-                Alert(title: Text("Error añadiendo tarea"),
-                      message: Text("La tarea que intentas añadir se superpone en el tiempo con \(overlapedTask), por favor, modifica el tiempo para que no se superpongan y vuelve a guardar"),
-                      dismissButton: .default(Text("OK"))
-                )
-            }
+            saveButton
         }
         .onChange(of: taskName, perform: { _ in
             validateForm()
@@ -134,35 +57,120 @@ struct AddView: View {
         .sheet(isPresented: $showingImageSearcher) {
             ImageSearcherView(selectedImage: $selectedImage, searchViewModel: searchViewModel) { pictogramResult in
                 selectedImage = Image(uiImage: pictogramResult.image)
-                selectedImageURL = pictogramResult.imageURL
                 selectedImageData = pictogramResult.image.pngData() ?? Data()
                 avgColor = pictogramResult.image.dominantColor ?? UIColor.white
                 showingImageSearcher = false
             }
         }
-        
+
     }
-    
+
+    /// `true` si el usuario ha elegido un pictograma distinto del icono por defecto.
+    private var hasSelectedPictogram: Bool {
+        selectedImage != nil && selectedImage != Image(systemName: "figure.wave")
+    }
+
+    private var taskNameField: some View {
+        VStack (spacing: 5) {
+            TextField("", text: $taskName)
+                .placeholder(when: taskName.isEmpty) {
+                    Text("Nombre de la tarea".uppercased())
+                }
+                .keyboardType(.default)
+                .submitLabel(.done)
+                .onSubmit {
+                    searchViewModel.searchText = taskName
+                    searchViewModel.performSearch()
+                }
+            Divider()
+        }
+        .foregroundColor(taskName.isEmpty ? .secondary : .primary)
+    }
+
+    private var pictogramField: some View {
+        VStack (spacing: 5) {
+            Button(action: {
+                if !taskName.isEmpty {
+                    searchViewModel.searchText = taskName
+                    searchViewModel.performSearch()
+                }
+                showingImageSearcher = true
+                self.hideKeyboard()
+            }) {
+                HStack {
+                    Text(hasSelectedPictogram ? "Pictograma".uppercased() : "Buscar Pictograma".uppercased())
+                        .cornerRadius(10)
+                        .padding(.bottom, -25)
+
+                    Spacer()
+
+                    if let image = selectedImage {
+                        image
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .frame(width: 50, height: 50)
+                            .cornerRadius(10)
+                    }
+                }
+            }
+            Divider()
+        }
+        .foregroundColor(hasSelectedPictogram ? .primary : .secondary)
+    }
+
+    private var startTimeField: some View {
+        VStack (spacing: 5) {
+            DatePicker("Hora de comienzo".uppercased(), selection: $startTime, displayedComponents: [.hourAndMinute])
+            Divider()
+        }
+        .foregroundColor(startTime > zeroTime || endTime > startTime ? .primary : .secondary)
+    }
+
+    private var endTimeField: some View {
+        VStack (spacing: 5) {
+            DatePicker("Hora de fin".uppercased(), selection: $endTime, displayedComponents: [.hourAndMinute])
+            Divider()
+        }
+        .foregroundColor(endTime > startTime ? .primary : .secondary)
+    }
+
+    private var saveButton: some View {
+        Button(action: {
+            performForm()
+        }) {
+            Text("Guardar".uppercased())
+                .frame(maxWidth: .infinity)
+                .padding()
+                .font(.headline)
+                .background(isFormValid ? Color.primary : Color.gray)
+                .foregroundColor(
+                    isFormValid ?
+                        (colorScheme == .light ? .white : .black) :
+                        (colorScheme == .light ? .black : .white)
+                )
+                .cornerRadius(5)
+        }
+        .disabled(!isFormValid)
+        .alert(isPresented: $showOverlapAlert) {
+            Alert(title: Text("Error añadiendo tarea"),
+                  message: Text("La tarea que intentas añadir se superpone en el tiempo con \(overlappedTask), por favor, modifica el tiempo para que no se superpongan y vuelve a guardar"),
+                  dismissButton: .default(Text("OK"))
+            )
+        }
+    }
+
     private func validateForm() {
-        isFormValid = !taskName.isEmpty && selectedImage != nil && selectedImage != Image(systemName: "figure.wave") && endTime > startTime
+        isFormValid = !taskName.isEmpty && hasSelectedPictogram && endTime > startTime
     }
     
     private func performForm() {
         let calendar = Calendar.current
 
-        var startComponents = calendar.dateComponents([.hour, .minute, .second], from: startTime)
-        startComponents.year = 2000
-        startComponents.month = 1
-        startComponents.day = 1
-        let startTimeWithHMS = calendar.date(from: startComponents)!
+        let startTimeWithHMS = startTime.timeOfDay(calendar: calendar)
 
-        var endComponents = calendar.dateComponents([.hour, .minute, .second], from: endTime)
-        endComponents.year = 2000
-        endComponents.month = 1
-        endComponents.day = 1
-        let endTimeWithHMS = calendar.date(from: endComponents)!
+        let endTimeWithHMS = endTime.timeOfDay(calendar: calendar)
 
-        let task = Task(imageData: selectedImageData,
+        let task = PictoTask(imageData: selectedImageData,
                         name: taskName,
                         startDate: startTimeWithHMS,
                         endDate: endTimeWithHMS,
@@ -170,7 +178,7 @@ struct AddView: View {
 
         if let overlapped = taskViewModel.addTask(task) {
             showOverlapAlert = true
-            overlapedTask = overlapped
+            overlappedTask = overlapped
         } else {
             refreshHome.toggle()
             isPresentingAddView = false
@@ -192,9 +200,8 @@ struct ImageSearcherView: View {
 }
 
 extension View {
-    func endTextEditing() {
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),
-                                        to: nil, from: nil, for: nil)
+    func hideKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
     
     func placeholder<Content: View>(
@@ -210,20 +217,6 @@ extension View {
 }
 
 extension UIImage {
-    var averageColor: UIColor? {
-        guard let inputImage = CIImage(image: self) else { return nil }
-        let extentVector = CIVector(x: inputImage.extent.origin.x, y: inputImage.extent.origin.y, z: inputImage.extent.size.width, w: inputImage.extent.size.height)
-
-        guard let filter = CIFilter(name: "CIAreaAverage", parameters: [kCIInputImageKey: inputImage, kCIInputExtentKey: extentVector]) else { return nil }
-        guard let outputImage = filter.outputImage else { return nil }
-
-        var bitmap = [UInt8](repeating: 0, count: 4)
-        let context = CIContext(options: [.workingColorSpace: kCFNull!])
-        context.render(outputImage, toBitmap: &bitmap, rowBytes: 4, bounds: CGRect(x: 0, y: 0, width: 1, height: 1), format: .RGBA8, colorSpace: nil)
-
-        return UIColor(red: CGFloat(bitmap[0]) / 255, green: CGFloat(bitmap[1]) / 255, blue: CGFloat(bitmap[2]) / 255, alpha: 1.0)
-    }
-    
     var dominantColor: UIColor? {
         guard let cgImage = self.cgImage else {
                 return nil
