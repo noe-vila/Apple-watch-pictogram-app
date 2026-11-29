@@ -22,6 +22,8 @@ protocol TaskServiceProtocol {
     func fetchTasks() async throws -> [PictoTask]
     /// Crea o sobrescribe el nodo `/taskItems/{task.id}`: el id local es la clave de Firebase.
     func save(_ task: PictoTask) async throws
+    /// Actualiza los campos editables de `/taskItems/{task.id}` sin tocar el historial (`lastTimeTaskDone`, `success`, `failed`, `help`).
+    func update(_ task: PictoTask) async throws
     /// Registra el resultado de la tarea en una única actualización multi-ruta (atómica):
     /// `lastTimeTaskDone` y una entrada nueva en `success` o `failed` con el progreso.
     /// Lanza `TaskServiceError.taskNotFound` (sin escribir nada) si la tarea ya no existe.
@@ -68,14 +70,21 @@ final class FirebaseTaskService: TaskServiceProtocol {
     }
 
     func save(_ task: PictoTask) async throws {
-        let body: [String: Any] = [
+        _ = try await send("PUT", path: { "/users/\($0)/taskItems/\(task.id).json" }, body: taskBody(for: task))
+    }
+
+    func update(_ task: PictoTask) async throws {
+        _ = try await send("PATCH", path: { "/users/\($0)/taskItems/\(task.id).json" }, body: taskBody(for: task))
+    }
+
+    private func taskBody(for task: PictoTask) -> [String: Any] {
+        [
             "imageData": task.imageData,
             "name": task.name,
             "startDate": task.startDate.timeIntervalSince1970,
             "endDate": task.endDate.timeIntervalSince1970,
             "avgColorData": task.avgColorData
         ]
-        _ = try await send("PUT", path: { "/users/\($0)/taskItems/\(task.id).json" }, body: body)
     }
 
     /// `PATCH` sobre el nodo de la tarea: las claves con "/" son rutas relativas al nodo

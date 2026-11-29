@@ -114,6 +114,73 @@ final class TaskViewModelTests: XCTestCase {
         XCTAssertTrue(service.savedTasks.isEmpty)
     }
 
+    // MARK: - updateTask: validación y reemplazo optimista
+
+    func testUpdateTaskUnknownIdReturnsNotFound() {
+        vm.addTask(make("Existente", t(8, 0), t(9, 0)))
+        let unknown = PictoTask(id: "desconocido", name: "Nueva", startDate: t(10, 0), endDate: t(11, 0))
+        XCTAssertEqual(vm.updateTask(unknown), .notFound)
+        XCTAssertEqual(vm.getTaskItems().map(\.name), ["Existente"])
+        XCTAssertTrue(service.updatedTasks.isEmpty)
+    }
+
+    func testUpdateTaskWithInvalidRangeIsRejected() {
+        let original = make("Desayuno", t(8, 0), t(9, 0))
+        vm.addTask(original)
+        let reversed = PictoTask(id: original.id, name: "Desayuno", startDate: t(10, 0), endDate: t(9, 0))
+        let empty = PictoTask(id: original.id, name: "Desayuno", startDate: t(9, 0), endDate: t(9, 0))
+
+        XCTAssertEqual(vm.updateTask(reversed), .invalidTimeRange)
+        XCTAssertEqual(vm.updateTask(empty), .invalidTimeRange)
+        XCTAssertEqual(vm.getTaskItems(), [original])
+        XCTAssertTrue(service.updatedTasks.isEmpty)
+    }
+
+    func testUpdateTaskOverlappingAnotherTaskReturnsOverlaps() {
+        let first = make("Desayuno", t(8, 0), t(9, 0))
+        let second = make("Comida", t(13, 0), t(14, 0))
+        vm.addTask(first)
+        vm.addTask(second)
+
+        let overlapping = PictoTask(id: first.id, name: "Desayuno", startDate: t(12, 30), endDate: t(13, 30))
+        XCTAssertEqual(vm.updateTask(overlapping), .overlaps(taskName: "Comida"))
+        XCTAssertEqual(vm.getTaskItems(), [first, second])
+        XCTAssertTrue(service.updatedTasks.isEmpty)
+    }
+
+    func testUpdateTaskOverlappingOnlyWithItselfIsAccepted() {
+        let task = make("Desayuno", t(8, 0), t(9, 0))
+        vm.addTask(task)
+
+        let shifted = PictoTask(id: task.id, name: "Desayuno largo", startDate: t(8, 15), endDate: t(9, 30))
+        XCTAssertEqual(vm.updateTask(shifted), .added)
+        XCTAssertEqual(vm.getTaskItems().map(\.name), ["Desayuno largo"])
+        XCTAssertEqual(vm.getTaskItems().first?.startDate, t(8, 15))
+        XCTAssertEqual(vm.getTaskItems().first?.endDate, t(9, 30))
+    }
+
+    func testUpdateTaskOptimisticReplaceKeepsDoneAndStatsAndResorts() {
+        let stats = TaskStats(successCount: 3, failedCount: 1, helpCount: 2, progressSamples: [0.25, 0.75])
+        let first = PictoTask(id: "id-1", imageData: Data([1]), name: "Desayuno",
+                              startDate: t(8, 0), endDate: t(9, 0), avgColorData: Data([2]),
+                              taskTodayDone: true, stats: stats)
+        let second = make("Comida", t(13, 0), t(14, 0))
+        vm.addTask(first)
+        vm.addTask(second)
+
+        let edited = PictoTask(id: "id-1", imageData: Data([9]), name: "Merienda",
+                               startDate: t(17, 0), endDate: t(18, 0), avgColorData: Data([8]),
+                               taskTodayDone: false, stats: TaskStats())
+        XCTAssertEqual(vm.updateTask(edited), .added)
+
+        XCTAssertEqual(vm.getTaskItems().map(\.id), [second.id, "id-1"])
+        let updated = vm.getTaskItems()[1]
+        XCTAssertEqual(updated.name, "Merienda")
+        XCTAssertEqual(updated.imageData, Data([9]).base64EncodedString())
+        XCTAssertTrue(updated.taskTodayDone)
+        XCTAssertEqual(updated.stats, stats)
+    }
+
     // MARK: - Consultas
 
     func testAlphabeticalOrderIsCaseInsensitiveAndDoesNotMutate() {

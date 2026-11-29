@@ -20,6 +20,7 @@ final class TaskViewModel: ObservableObject {
         case added
         case overlaps(taskName: String)
         case invalidTimeRange
+        case notFound
     }
 
     @Published private(set) var taskItems: [PictoTask] = []
@@ -34,8 +35,10 @@ final class TaskViewModel: ObservableObject {
     private(set) var pendingSave: Task<Void, Never>?
     /// Guardados en curso por id de tarea: `removeTask` espera al de su tarea para que el PUT llegue antes que el DELETE.
     private var pendingSaves: [String: Task<Void, Never>] = [:]
-    /// Tareas añadidas cuyo guardado sigue en curso: una carga que termine antes no las pierde.
+    /// Tareas añadidas o editadas cuyo guardado sigue en curso: una carga que termine antes conserva la versión pendiente.
     private var pendingTasks: [String: PictoTask] = [:]
+    /// Identifica la última operación en curso por id para que una anterior no limpie el estado de una posterior.
+    private var pendingTokens: [String: UUID] = [:]
     /// Se incrementa en `reset()`: las operaciones que terminan tras cerrar sesión no publican nada.
     private var sessionEpoch = 0
     /// Cada `loadTasks` incrementa la generación; solo la carga más reciente publica datos o apaga `isLoading`.
@@ -108,49 +111,127 @@ final class TaskViewModel: ObservableObject {
         isLoading = false
         taskItems = []
         pendingTasks = [:]
+        pendingSaves = [:]
+        pendingTokens = [:]
         error = nil
     }
 
-    // MARK: - Altas y bajas
+    // MARK: - Altas, ediciones y bajas
 
     /// Validación local, inserción optimista ordenada por `startDate` y guardado en segundo plano;
     /// si el guardado falla, la tarea se retira y se publica `error`.
     @discardableResult
     func addTask(_ task: PictoTask) -> AddTaskResult {
-        let start = task.startDate.timeOfDay()
-        let end = task.endDate.timeOfDay()
-        guard end > start else { return .invalidTimeRange }
-
-        // Solapamiento estricto: tareas contiguas (una acaba cuando empieza la otra) se permiten.
-        if let conflict = taskItems.first(where: { start < $0.endDate.timeOfDay() && end > $0.startDate.timeOfDay() }) {
-            return .overlaps(taskName: conflict.name)
+        if let invalid = validateTimeSlot(start: task.startDate, end: task.endDate) {
+            return invalid
         }
 
         Self.insertSorted(task, into: &taskItems)
 
-        // La época se captura aquí, no dentro del `Task`, que puede empezar después de un `reset()`.
-        let epoch = sessionEpoch
-        pendingTasks[task.id] = task
-        let save = Task { await self.persist(task, epoch: epoch) }
-        pendingSave = save
-        pendingSaves[task.id] = save
+        enqueuePendingSave(for: task, errorMessage: "No se pudo guardar la tarea. Se ha deshecho el cambio.") { _, _ in
+            try await self.taskService.save(task)
+            return true
+        } rollback: {
+            self.taskItems.removeAll { $0.id == task.id }
+        }
         return .added
     }
 
-    private func persist(_ task: PictoTask, epoch: Int) async {
-        defer {
-            pendingSaves[task.id] = nil
-            pendingTasks[task.id] = nil
+    /// Validación local, reemplazo optimista conservando `taskTodayDone` y `stats`, reordenado por
+    /// `startDate.timeOfDay()` y PATCH en segundo plano; si falla, restaura la versión previa.
+    @discardableResult
+    func updateTask(_ edited: PictoTask) -> AddTaskResult {
+        guard let existingIndex = taskItems.firstIndex(where: { $0.id == edited.id }) else {
+            return .notFound
         }
+        if let invalid = validateTimeSlot(start: edited.startDate, end: edited.endDate, excludingID: edited.id) {
+            return invalid
+        }
+
+        let previous = taskItems[existingIndex]
+        var updated = edited
+        updated.taskTodayDone = previous.taskTodayDone
+        updated.stats = previous.stats
+
+        taskItems[existingIndex] = updated
+        taskItems.sort { $0.startDate.timeOfDay() < $1.startDate.timeOfDay() }
+
+        enqueuePendingSave(for: updated, errorMessage: "No se pudo guardar el cambio. Se ha deshecho.") { epoch, previousSave in
+            if let previousSave {
+                await previousSave.value
+                guard epoch == self.sessionEpoch, self.getTaskIndex(task: updated) != nil else { return false }
+            }
+            try await self.taskService.update(updated)
+            return true
+        } rollback: {
+            if let index = self.getTaskIndex(task: updated) {
+                self.taskItems[index] = previous
+                self.taskItems.sort { $0.startDate.timeOfDay() < $1.startDate.timeOfDay() }
+            }
+        }
+        return .added
+    }
+
+    private func validateTimeSlot(start startDate: Date, end endDate: Date, excludingID: String? = nil) -> AddTaskResult? {
+        let start = startDate.timeOfDay()
+        let end = endDate.timeOfDay()
+        guard end > start else { return .invalidTimeRange }
+
+        // Solapamiento estricto: tareas contiguas (una acaba cuando empieza la otra) se permiten.
+        if let conflict = taskItems.first(where: {
+            $0.id != excludingID && start < $0.endDate.timeOfDay() && end > $0.startDate.timeOfDay()
+        }) {
+            return .overlaps(taskName: conflict.name)
+        }
+        return nil
+    }
+
+    /// La época se captura aquí, no dentro del `Task`, que puede empezar después de un `reset()`.
+    private func enqueuePendingSave(for task: PictoTask,
+                                    errorMessage: String,
+                                    operation: @escaping (_ epoch: Int, _ previousSave: Task<Void, Never>?) async throws -> Bool,
+                                    rollback: @escaping () -> Void) {
+        let epoch = sessionEpoch
+        let token = UUID()
+        let previousSave = pendingSaves[task.id]
+        pendingTasks[task.id] = task
+        pendingTokens[task.id] = token
+        let save = Task {
+            await self.performPendingSave(id: task.id,
+                                          epoch: epoch,
+                                          token: token,
+                                          errorMessage: errorMessage,
+                                          operation: { try await operation(epoch, previousSave) },
+                                          rollback: rollback)
+        }
+        pendingSave = save
+        pendingSaves[task.id] = save
+    }
+
+    private func performPendingSave(id: String,
+                                    epoch: Int,
+                                    token: UUID,
+                                    errorMessage: String,
+                                    operation: () async throws -> Bool,
+                                    rollback: () -> Void) async {
+        defer { clearPending(id: id, epoch: epoch, token: token) }
         do {
-            try await taskService.save(task)
-            guard epoch == sessionEpoch else { return }
+            let shouldNotify = try await operation()
+            guard shouldNotify, epoch == sessionEpoch else { return }
             mutationVersion += 1
             syncNotifier?.notifyTasksChanged()
         } catch {
             guard epoch == sessionEpoch else { return }
-            taskItems.removeAll { $0.id == task.id }
-            self.error = TaskError(message: "No se pudo guardar la tarea. Se ha deshecho el cambio.")
+            rollback()
+            self.error = TaskError(message: errorMessage)
+        }
+    }
+
+    private func clearPending(id: String, epoch: Int, token: UUID) {
+        if epoch == sessionEpoch, pendingTokens[id] == token {
+            pendingSaves[id] = nil
+            pendingTasks[id] = nil
+            pendingTokens[id] = nil
         }
     }
 
@@ -198,15 +279,19 @@ final class TaskViewModel: ObservableObject {
 
     static let taskNotFoundMessage = "Esta tarea ya no existe (se eliminó en otro dispositivo)."
 
-    /// Resultado de una carga más las tareas añadidas cuyo guardado aún no ha terminado.
+    /// Resultado de una carga más las tareas añadidas o editadas cuyo guardado aún no ha terminado.
     private func mergingPendingTasks(into tasks: [PictoTask]) -> [PictoTask] {
         var merged = tasks
-        let loadedIDs = Set(tasks.map(\.id))
-        let missing = pendingTasks.values
-            .filter { !loadedIDs.contains($0.id) }
-            .sorted { $0.startDate.timeOfDay() < $1.startDate.timeOfDay() }
-        for task in missing {
-            Self.insertSorted(task, into: &merged)
+        let pending = pendingTasks.values.sorted { $0.startDate.timeOfDay() < $1.startDate.timeOfDay() }
+        for task in pending {
+            var version = task
+            if let loaded = merged.first(where: { $0.id == task.id }) {
+                // Edición pendiente: campos editables nuevos; "hecha hoy" y estadísticas, los del servidor.
+                version.taskTodayDone = loaded.taskTodayDone
+                version.stats = loaded.stats
+            }
+            merged.removeAll { $0.id == task.id }
+            Self.insertSorted(version, into: &merged)
         }
         return merged
     }

@@ -10,28 +10,33 @@ final class MockTaskService: TaskServiceProtocol {
     // Resultados configurables
     var fetchResult: Result<[PictoTask], Error> = .success([])
     var saveError: Error?
+    var updateError: Error?
     var completeError: Error?
     var recordHelpError: Error?
     var deleteError: Error?
     var suspendFetches = false
     var suspendSaves = false
+    var suspendUpdates = false
     var suspendDeletes = false
     var suspendCompletes = false
 
     // Llamadas capturadas
     private(set) var fetchCallCount = 0
     private(set) var savedTasks: [PictoTask] = []
+    private(set) var updatedTasks: [PictoTask] = []
     private(set) var completeCalls: [(taskID: String, isSuccess: Bool, progress: Double, date: Date)] = []
     private(set) var recordHelpCalls: [(taskID: String, date: Date)] = []
     private(set) var deletedIDs: [String] = []
 
     private var fetchWaiters: [CheckedContinuation<Void, Never>] = []
     private var saveWaiters: [CheckedContinuation<Void, Never>] = []
+    private var updateWaiters: [CheckedContinuation<Void, Never>] = []
     private var deleteWaiters: [CheckedContinuation<Void, Never>] = []
     private var completeWaiters: [CheckedContinuation<Void, Never>] = []
 
     var pendingFetchCount: Int { fetchWaiters.count }
     var pendingSaveCount: Int { saveWaiters.count }
+    var pendingUpdateCount: Int { updateWaiters.count }
     var pendingDeleteCount: Int { deleteWaiters.count }
     var pendingCompleteCount: Int { completeWaiters.count }
 
@@ -45,6 +50,12 @@ final class MockTaskService: TaskServiceProtocol {
         savedTasks.append(task)
         if suspendSaves { await withCheckedContinuation { saveWaiters.append($0) } }
         if let saveError = saveError { throw saveError }
+    }
+
+    func update(_ task: PictoTask) async throws {
+        updatedTasks.append(task)
+        if suspendUpdates { await withCheckedContinuation { updateWaiters.append($0) } }
+        if let updateError = updateError { throw updateError }
     }
 
     func complete(taskID: String, isSuccess: Bool, progress: Double, at date: Date) async throws {
@@ -85,6 +96,12 @@ final class MockTaskService: TaskServiceProtocol {
     func resumeSaves() {
         let waiters = saveWaiters
         saveWaiters = []
+        waiters.forEach { $0.resume() }
+    }
+
+    func resumeUpdates() {
+        let waiters = updateWaiters
+        updateWaiters = []
         waiters.forEach { $0.resume() }
     }
 
