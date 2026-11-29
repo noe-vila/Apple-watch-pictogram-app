@@ -8,18 +8,18 @@ final class TaskModelTests: XCTestCase {
 
     func testInitEncodesImageDataAsBase64() {
         let data = Data([0x01, 0x02, 0x03])
-        let task = Task(imageData: data)
+        let task = PictoTask(imageData: data)
         XCTAssertEqual(task.imageData, data.base64EncodedString())
     }
 
     func testInitEncodesAvgColorDataAsBase64() {
         let data = Data([0xAA, 0xBB])
-        let task = Task(avgColorData: data)
+        let task = PictoTask(avgColorData: data)
         XCTAssertEqual(task.avgColorData, data.base64EncodedString())
     }
 
     func testDefaults() {
-        let task = Task()
+        let task = PictoTask()
         XCTAssertEqual(task.imageData, "")
         XCTAssertEqual(task.avgColorData, "")
         XCTAssertEqual(task.name, "")
@@ -28,13 +28,13 @@ final class TaskModelTests: XCTestCase {
     }
 
     func testDefaultIdsAreUnique() {
-        XCTAssertNotEqual(Task().id, Task().id)
+        XCTAssertNotEqual(PictoTask().id, PictoTask().id)
     }
 
     func testCustomValuesArePreserved() {
         let start = TestHelpers.timeOfDay(8, 0)
         let end = TestHelpers.timeOfDay(9, 30)
-        let task = Task(id: "abc", name: "Desayunar", startDate: start, endDate: end, taskTodayDone: true)
+        let task = PictoTask(id: "abc", name: "Desayunar", startDate: start, endDate: end, taskTodayDone: true)
         XCTAssertEqual(task.id, "abc")
         XCTAssertEqual(task.name, "Desayunar")
         XCTAssertEqual(task.startDate, start)
@@ -45,7 +45,7 @@ final class TaskModelTests: XCTestCase {
     // MARK: - Equatable / Hashable
 
     func testEqualityIncludesTaskTodayDone() {
-        let a = Task(id: "1", name: "X", startDate: Date(timeIntervalSince1970: 0), endDate: Date(timeIntervalSince1970: 60))
+        let a = PictoTask(id: "1", name: "X", startDate: Date(timeIntervalSince1970: 0), endDate: Date(timeIntervalSince1970: 60))
         var b = a
         XCTAssertEqual(a, b)
         b.taskTodayDone = true
@@ -54,20 +54,20 @@ final class TaskModelTests: XCTestCase {
 
     func testSameDataDifferentIdAreNotEqual() {
         let start = Date(timeIntervalSince1970: 0)
-        let a = Task(id: "1", name: "X", startDate: start, endDate: start)
-        let b = Task(id: "2", name: "X", startDate: start, endDate: start)
+        let a = PictoTask(id: "1", name: "X", startDate: start, endDate: start)
+        let b = PictoTask(id: "2", name: "X", startDate: start, endDate: start)
         XCTAssertNotEqual(a, b)
     }
 
     func testHashableInSet() {
-        let a = Task(id: "1", name: "X", startDate: Date(timeIntervalSince1970: 0), endDate: Date(timeIntervalSince1970: 0))
+        let a = PictoTask(id: "1", name: "X", startDate: Date(timeIntervalSince1970: 0), endDate: Date(timeIntervalSince1970: 0))
         XCTAssertEqual(Set([a, a]).count, 1)
     }
 
     // MARK: - Codable
 
     func testEncodeUsesAvgColorKeyAndOmitsTaskTodayDone() throws {
-        let task = Task(id: "1", imageData: Data([1]), name: "N", avgColorData: Data([2]), taskTodayDone: true)
+        let task = PictoTask(id: "1", imageData: Data([1]), name: "N", avgColorData: Data([2]), taskTodayDone: true)
         let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(task)) as! [String: Any]
         XCTAssertEqual(Set(json.keys), ["id", "imageData", "name", "startDate", "endDate", "avgColor"])
         XCTAssertEqual(json["avgColor"] as? String, Data([2]).base64EncodedString())
@@ -75,10 +75,10 @@ final class TaskModelTests: XCTestCase {
     }
 
     func testRoundTripPreservesFieldsButResetsTaskTodayDone() throws {
-        let original = Task(id: "1", imageData: Data([1, 2]), name: "N",
+        let original = PictoTask(id: "1", imageData: Data([1, 2]), name: "N",
                             startDate: TestHelpers.timeOfDay(10, 0), endDate: TestHelpers.timeOfDay(11, 0),
                             avgColorData: Data([3]), taskTodayDone: true)
-        let decoded = try JSONDecoder().decode(Task.self, from: JSONEncoder().encode(original))
+        let decoded = try JSONDecoder().decode(PictoTask.self, from: JSONEncoder().encode(original))
         XCTAssertEqual(decoded.id, original.id)
         XCTAssertEqual(decoded.imageData, original.imageData, "No debe volver a codificar en base64")
         XCTAssertEqual(decoded.avgColorData, original.avgColorData)
@@ -91,12 +91,12 @@ final class TaskModelTests: XCTestCase {
     func testDecodeFailsWithAvgColorDataKey() {
         // El servidor (REST) usa "avgColorData", pero Codable espera "avgColor".
         let json = #"{"id":"1","imageData":"","name":"N","startDate":0,"endDate":0,"avgColorData":""}"#
-        XCTAssertThrowsError(try JSONDecoder().decode(Task.self, from: Data(json.utf8)))
+        XCTAssertThrowsError(try JSONDecoder().decode(PictoTask.self, from: Data(json.utf8)))
     }
 
     func testDecodeFailsWhenFieldMissing() {
         let json = #"{"id":"1","imageData":"","startDate":0,"endDate":0,"avgColor":""}"#
-        XCTAssertThrowsError(try JSONDecoder().decode(Task.self, from: Data(json.utf8)))
+        XCTAssertThrowsError(try JSONDecoder().decode(PictoTask.self, from: Data(json.utf8)))
     }
 
     // MARK: - UIColor <-> Data
@@ -115,7 +115,7 @@ final class TaskModelTests: XCTestCase {
     }
 
     func testColorRoundTripThroughTaskBase64() throws {
-        let task = Task(avgColorData: UIColor.red.encodeToData())
+        let task = PictoTask(avgColorData: UIColor.red.encodeToData())
         let data = try XCTUnwrap(Data(base64Encoded: task.avgColorData))
         XCTAssertEqual(UIColor.decodeFromData(data), UIColor.red)
     }

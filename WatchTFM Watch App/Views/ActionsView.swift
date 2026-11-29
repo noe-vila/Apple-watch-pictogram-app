@@ -8,7 +8,7 @@
 import SwiftUI
 
 struct ActionsView: View {
-    @Binding var task: Task
+    @Binding var task: PictoTask
     @Binding var shouldPresentActions: Bool
     @EnvironmentObject var taskViewModel: TaskViewModel
     

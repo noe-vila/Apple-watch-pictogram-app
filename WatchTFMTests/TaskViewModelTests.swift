@@ -8,7 +8,7 @@ final class TaskViewModelTests: XCTestCase {
 
     private var vm: TaskViewModel!
     private func t(_ h: Int, _ m: Int, _ s: Int = 0) -> Date { TestHelpers.timeOfDay(h, m, s) }
-    private func make(_ name: String, _ start: Date, _ end: Date) -> Task {
+    private func make(_ name: String, _ start: Date, _ end: Date) -> PictoTask {
         TestHelpers.makeTask(name, from: start, to: end)
     }
 

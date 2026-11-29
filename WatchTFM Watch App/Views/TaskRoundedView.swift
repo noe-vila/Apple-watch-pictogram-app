@@ -9,7 +9,7 @@ import SwiftUI
 
 
 struct TaskRoundedView: View {
-    var task: Task
+    var task: PictoTask
     
     @State var backDegree = 0.0
     @State var frontDegree = -90.0
@@ -50,7 +50,7 @@ struct TaskRoundedView: View {
 }
 
 struct frontCoinView: View {
-    var task: Task
+    var task: PictoTask
     @Binding var degree : Double
     @State var progress: Double
     
@@ -74,7 +74,7 @@ struct frontCoinView: View {
 }
 
 struct backCoinView: View {
-    var task: Task
+    var task: PictoTask
     @Binding var degree : Double
     @State var progress: Double
     

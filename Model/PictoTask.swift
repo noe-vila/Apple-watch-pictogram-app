@@ -1,5 +1,5 @@
 //
-//  Task.swift
+//  PictoTask.swift
 //  WatchTFM
 //
 //  Created by Noe Vila Muñoz on 24/5/23.
@@ -8,7 +8,7 @@
 import Foundation
 import SwiftUI
 
-struct Task: Equatable, Codable, Hashable {
+struct PictoTask: Equatable, Codable, Hashable {
     let id: String
     let imageData: String
     let name: String
@@ -60,7 +60,7 @@ struct Task: Equatable, Codable, Hashable {
     }
 }
 
-extension Task {
+extension PictoTask {
     var uiImage: UIImage {
         UIImage(data: Data(base64Encoded: imageData) ?? Data()) ?? UIImage()
     }

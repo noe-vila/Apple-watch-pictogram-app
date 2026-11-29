@@ -151,7 +151,7 @@ struct AddView: View {
 
         let endTimeWithHMS = endTime.timeOfDay(calendar: calendar)
 
-        let task = Task(imageData: selectedImageData,
+        let task = PictoTask(imageData: selectedImageData,
                         name: taskName,
                         startDate: startTimeWithHMS,
                         endDate: endTimeWithHMS,

@@ -38,7 +38,7 @@ enum TestHelpers {
         try XCTSkipIf(LoginViewModel().isLoggedIn, "Hay un usuario de Firebase en el simulador y no se pudo cerrar sesión")
     }
 
-    static func makeTask(_ name: String, from start: Date, to end: Date, id: String = UUID().uuidString) -> Task {
-        Task(id: id, name: name, startDate: start, endDate: end)
+    static func makeTask(_ name: String, from start: Date, to end: Date, id: String = UUID().uuidString) -> PictoTask {
+        PictoTask(id: id, name: name, startDate: start, endDate: end)
     }
 }

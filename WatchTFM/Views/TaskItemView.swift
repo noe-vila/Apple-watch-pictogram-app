@@ -9,7 +9,7 @@ import SwiftUI
 
 struct TaskItemView: View {
     @Environment(\.colorScheme) var colorScheme: ColorScheme
-    var task: Task
+    var task: PictoTask
     
     var body: some View {
         

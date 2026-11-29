@@ -10,15 +10,15 @@ enum TaskFetchOutcome {
     case tokenError
     case missingToken
     case requestFailed
-    case loaded([Task])
+    case loaded([PictoTask])
     case parseFailed(Error)
 }
 
 protocol TaskServiceProtocol {
-    func save(_ task: Task)
-    func markDone(_ task: Task, onSuccess: @escaping () -> Void)
-    func finish(_ task: Task, isSuccess: Bool, onSuccess: @escaping () -> Void)
-    func delete(_ task: Task, onSuccess: @escaping () -> Void)
+    func save(_ task: PictoTask)
+    func markDone(_ task: PictoTask, onSuccess: @escaping () -> Void)
+    func finish(_ task: PictoTask, isSuccess: Bool, onSuccess: @escaping () -> Void)
+    func delete(_ task: PictoTask, onSuccess: @escaping () -> Void)
     func fetchTasks(completion: @escaping (TaskFetchOutcome) -> Void)
 }
 
@@ -58,7 +58,7 @@ final class FirebaseTaskService: TaskServiceProtocol {
         }
     }
 
-    func save(_ task: Task) {
+    func save(_ task: PictoTask) {
         authorizedURL(path: { uid in "/users/\(uid)/taskItems.json" }) { url in
             var request = URLRequest(url: url)
             request.httpMethod = "POST"
@@ -91,7 +91,7 @@ final class FirebaseTaskService: TaskServiceProtocol {
         }
     }
 
-    func markDone(_ task: Task, onSuccess: @escaping () -> Void) {
+    func markDone(_ task: PictoTask, onSuccess: @escaping () -> Void) {
         authorizedURL(path: { uid in "/users/\(uid)/taskItems/\(task.id)/.json" }) { url in
             var request = URLRequest(url: url)
             request.httpMethod = "PATCH"
@@ -125,7 +125,7 @@ final class FirebaseTaskService: TaskServiceProtocol {
         }
     }
 
-    func finish(_ task: Task, isSuccess: Bool, onSuccess: @escaping () -> Void) {
+    func finish(_ task: PictoTask, isSuccess: Bool, onSuccess: @escaping () -> Void) {
         let successURL = isSuccess ? "success" : "failed"
         authorizedURL(path: { uid in "/users/\(uid)/taskItems/\(task.id)/\(successURL).json" }) { url in
             var request = URLRequest(url: url)
@@ -160,7 +160,7 @@ final class FirebaseTaskService: TaskServiceProtocol {
         }
     }
 
-    func delete(_ task: Task, onSuccess: @escaping () -> Void) {
+    func delete(_ task: PictoTask, onSuccess: @escaping () -> Void) {
         authorizedURL(path: { uid in "/users/\(uid)/taskItems/\(task.id).json" }) { url in
             var request = URLRequest(url: url)
             request.httpMethod = "DELETE"
@@ -203,7 +203,7 @@ final class FirebaseTaskService: TaskServiceProtocol {
                 do {
                     let taskData = try JSONSerialization.jsonObject(with: data, options: []) as? [String: Any]
 
-                    var loadedTasks: [Task] = []
+                    var loadedTasks: [PictoTask] = []
 
                     taskData?.forEach { taskId, taskInfo in
                         guard let taskInfo = taskInfo as? [String: Any],
@@ -222,7 +222,7 @@ final class FirebaseTaskService: TaskServiceProtocol {
                         let startDate = Date(timeIntervalSince1970: startDateTimestamp)
                         let endDate = Date(timeIntervalSince1970: endDateTimestamp)
 
-                        let loadedTask = Task(id: taskId, imageData: imageData, name: name, startDate: startDate, endDate: endDate, avgColorData: avgColorData, taskTodayDone: taskTodayDone)
+                        let loadedTask = PictoTask(id: taskId, imageData: imageData, name: name, startDate: startDate, endDate: endDate, avgColorData: avgColorData, taskTodayDone: taskTodayDone)
                         loadedTasks.append(loadedTask)
                     }
                     loadedTasks.sort { $0.startDate < $1.startDate }

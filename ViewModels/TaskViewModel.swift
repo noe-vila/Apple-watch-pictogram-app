@@ -9,7 +9,7 @@ import SwiftUI
 
 
 class TaskViewModel: ObservableObject {
-    @Published private var taskItems: [Task] = []
+    @Published private var taskItems: [PictoTask] = []
     let baseURL = "https://pictowatch-95035-default-rtdb.europe-west1.firebasedatabase.app"
     var isLoading: Bool = false
     private let taskService: TaskServiceProtocol
@@ -19,11 +19,11 @@ class TaskViewModel: ObservableObject {
         loadTasks()
     }
 
-    func getTaskItems() -> [Task] {
+    func getTaskItems() -> [PictoTask] {
         return taskItems
     }
 
-    func getAlphabeticalTaskItems() -> [Task] {
+    func getAlphabeticalTaskItems() -> [PictoTask] {
         return taskItems.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
@@ -31,7 +31,7 @@ class TaskViewModel: ObservableObject {
         return taskItems.count
     }
 
-    func addTask(_ task: Task) -> String? {
+    func addTask(_ task: PictoTask) -> String? {
         for existingTask in taskItems {
             if task.startDate <= existingTask.endDate && task.endDate >= existingTask.startDate {
                 return existingTask.name
@@ -48,11 +48,11 @@ class TaskViewModel: ObservableObject {
         return nil
     }
 
-    func getTaskIndex(task: Task) -> Int? {
+    func getTaskIndex(task: PictoTask) -> Int? {
         return taskItems.firstIndex { $0 == task }
     }
 
-    func getCurrentTask() -> Task? {
+    func getCurrentTask() -> PictoTask? {
         let calendar = Calendar.current
         let currentTime = Date()
         let currentComponentsHMS = currentTime.timeOfDay(calendar: calendar)
@@ -60,7 +60,7 @@ class TaskViewModel: ObservableObject {
         return task
     }
 
-    func getNextTask() -> Task? {
+    func getNextTask() -> PictoTask? {
         let calendar = Calendar.current
         let currentTime = Date()
         let currentComponentsHMS = calendar.date(byAdding: .second, value: 1, to: currentTime.timeOfDay(calendar: calendar))!
@@ -86,7 +86,7 @@ class TaskViewModel: ObservableObject {
         }
     }
 
-    func setTaskDone(task: Task) {
+    func setTaskDone(task: PictoTask) {
         taskService.markDone(task) {
             if let index = self.getTaskIndex(task: task) {
                 self.taskItems[index].taskTodayDone = true
@@ -94,7 +94,7 @@ class TaskViewModel: ObservableObject {
         }
     }
 
-    func finishTask(task: Task, isSuccess: Bool) {
+    func finishTask(task: PictoTask, isSuccess: Bool) {
         taskService.finish(task, isSuccess: isSuccess) {
             if let index = self.getTaskIndex(task: task) {
                 self.taskItems[index].taskTodayDone = true
