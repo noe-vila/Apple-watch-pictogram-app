@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - develop
+      - main
+  pull_request:
+    branches:
+      - develop
+      - main
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: macos-15
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          if test -d /Applications/Xcode_16.4.app; then
+            sudo xcode-select -s /Applications/Xcode_16.4.app
+          fi
+          xcodebuild -version
+
+      - name: Cache Swift packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/Library/Caches/org.swift.swiftpm
+            SourcePackages
+          key: ${{ runner.os }}-spm-${{ hashFiles('WatchTFM.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          restore-keys: |
+            ${{ runner.os }}-spm-
+
+      - name: Resolve package dependencies
+        run: |
+          set -o pipefail
+          xcodebuild -resolvePackageDependencies -project WatchTFM.xcodeproj -clonedSourcePackagesDirPath SourcePackages
+
+      - name: Select iPhone simulator
+        run: |
+          set -o pipefail
+          SIM_UDID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for r,l in d.items() if "iOS" in r for x in l if x["name"].startswith("iPhone")))')
+          echo "SIM_UDID=$SIM_UDID" >> "$GITHUB_ENV"
+
+      - name: Test iOS app
+        run: |
+          set -o pipefail
+          xcodebuild test -project WatchTFM.xcodeproj -scheme WatchTFM -destination "id=$SIM_UDID" -clonedSourcePackagesDirPath SourcePackages CODE_SIGNING_ALLOWED=NO
+
+      - name: Build watch app
+        run: |
+          set -o pipefail
+          xcodebuild build -project WatchTFM.xcodeproj -scheme 'WatchTFM Watch App' -destination 'generic/platform=watchOS Simulator' -clonedSourcePackagesDirPath SourcePackages CODE_SIGNING_ALLOWED=NO
