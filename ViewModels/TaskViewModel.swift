@@ -8,15 +8,38 @@
 import SwiftUI
 
 
-class TaskViewModel: ObservableObject {
-    @Published private var taskItems: [PictoTask] = []
-    let baseURL = FirebaseTaskService.defaultBaseURL
-    var isLoading: Bool = false
-    private let taskService: TaskServiceProtocol
+/// Error mostrable en una alerta (`.alert(item:)`).
+struct TaskError: Identifiable, Equatable {
+    let id = UUID()
+    let message: String
+}
 
-    init(taskService: TaskServiceProtocol = FirebaseTaskService()) {
+@MainActor
+final class TaskViewModel: ObservableObject {
+    enum AddTaskResult: Equatable {
+        case added
+        case overlaps(taskName: String)
+        case invalidTimeRange
+    }
+
+    @Published private(set) var taskItems: [PictoTask] = []
+    @Published private(set) var isLoading = false
+    @Published var error: TaskError?
+
+    /// Guardado en curso lanzado por el último `addTask`. Gancho para tests (`await vm.pendingSave?.value`).
+    private(set) var pendingSave: Task<Void, Never>?
+    /// Guardados en curso por id de tarea: `removeTask` espera al de su tarea para que el PUT llegue antes que el DELETE.
+    private var pendingSaves: [String: Task<Void, Never>] = [:]
+    /// Cada `loadTasks` incrementa la generación; solo la carga más reciente publica datos o apaga `isLoading`.
+    private var loadGeneration = 0
+
+    private let taskService: TaskServiceProtocol
+    private let now: () -> Date
+
+    /// No carga nada: la vista llama a `loadTasks()` cuando hay sesión.
+    init(taskService: TaskServiceProtocol = FirebaseTaskService(), now: @escaping () -> Date = Date.init) {
         self.taskService = taskService
-        loadTasks()
+        self.now = now
     }
 
     func getTaskItems() -> [PictoTask] {
@@ -31,112 +54,143 @@ class TaskViewModel: ObservableObject {
         return taskItems.count
     }
 
-    func addTask(_ task: PictoTask) -> String? {
-        for existingTask in taskItems {
-            if task.startDate <= existingTask.endDate && task.endDate >= existingTask.startDate {
-                return existingTask.name
-            }
+    // MARK: - Carga
+
+    func loadTasks() async {
+        loadGeneration += 1
+        let generation = loadGeneration
+        isLoading = true
+        defer {
+            if generation == loadGeneration { isLoading = false }
+        }
+        do {
+            let tasks = try await taskService.fetchTasks()
+            // Carga cancelada (p. ej. logout) o superada por otra más reciente: no se tocan los datos.
+            guard !Task.isCancelled, generation == loadGeneration else { return }
+            taskItems = tasks
+        } catch TaskServiceError.notAuthenticated {
+            guard generation == loadGeneration else { return }
+            taskItems = []
+        } catch {
+            guard !Task.isCancelled, generation == loadGeneration else { return }
+            self.error = TaskError(message: "No se pudieron cargar las tareas. Comprueba tu conexión.")
+        }
+    }
+
+    /// Vacía el estado local (al cerrar sesión).
+    func reset() {
+        loadGeneration += 1  // invalida cualquier carga en curso
+        isLoading = false
+        taskItems = []
+        error = nil
+    }
+
+    // MARK: - Altas y bajas
+
+    /// Validación local, inserción optimista ordenada por `startDate` y guardado en segundo plano;
+    /// si el guardado falla, la tarea se retira y se publica `error`.
+    @discardableResult
+    func addTask(_ task: PictoTask) -> AddTaskResult {
+        let start = task.startDate.timeOfDay()
+        let end = task.endDate.timeOfDay()
+        guard end > start else { return .invalidTimeRange }
+
+        // Solapamiento estricto: tareas contiguas (una acaba cuando empieza la otra) se permiten.
+        if let conflict = taskItems.first(where: { start < $0.endDate.timeOfDay() && end > $0.startDate.timeOfDay() }) {
+            return .overlaps(taskName: conflict.name)
         }
 
-        if let insertIndex = taskItems.firstIndex(where: { $0.startDate > task.startDate }) {
+        if let insertIndex = taskItems.firstIndex(where: { $0.startDate.timeOfDay() > start }) {
             taskItems.insert(task, at: insertIndex)
         } else {
             taskItems.append(task)
         }
 
-        taskService.save(task)
-        return nil
+        let save = Task { await self.persist(task) }
+        pendingSave = save
+        pendingSaves[task.id] = save
+        return .added
     }
+
+    private func persist(_ task: PictoTask) async {
+        defer { pendingSaves[task.id] = nil }
+        do {
+            try await taskService.save(task)
+        } catch {
+            taskItems.removeAll { $0.id == task.id }
+            self.error = TaskError(message: "No se pudo guardar la tarea. Se ha deshecho el cambio.")
+        }
+    }
+
+    func removeTask(_ task: PictoTask) async {
+        // Si la tarea se acaba de crear, que su PUT llegue antes que el DELETE.
+        await pendingSaves[task.id]?.value
+        do {
+            try await taskService.delete(taskID: task.id)
+            taskItems.removeAll { $0.id == task.id }
+        } catch {
+            self.error = TaskError(message: "No se pudo eliminar la tarea.")
+        }
+    }
+
+    // MARK: - Completar tareas
+
+    func setTaskDone(task: PictoTask) async {
+        do {
+            try await taskService.markDone(taskID: task.id, at: now())
+            markDoneLocally(task)
+        } catch {
+            self.error = TaskError(message: "No se pudo marcar la tarea como hecha.")
+        }
+    }
+
+    func finishTask(task: PictoTask, isSuccess: Bool) async {
+        let progress = calculateTimePercentage(initial: task.startDate, end: task.endDate)
+        do {
+            try await taskService.finish(taskID: task.id, isSuccess: isSuccess, progress: progress)
+            markDoneLocally(task)
+        } catch {
+            self.error = TaskError(message: "No se pudo registrar el resultado de la tarea.")
+        }
+    }
+
+    private func markDoneLocally(_ task: PictoTask) {
+        if let index = getTaskIndex(task: task) {
+            taskItems[index].taskTodayDone = true
+        }
+    }
+
+    // MARK: - Consultas
 
     func getTaskIndex(task: PictoTask) -> Int? {
-        return taskItems.firstIndex { $0 == task }
+        return taskItems.firstIndex { $0.id == task.id }
     }
 
+    /// Tarea cuyo intervalo `[inicio, fin)` (en hora del día) contiene la hora actual.
     func getCurrentTask() -> PictoTask? {
-        let calendar = Calendar.current
-        let currentTime = Date()
-        let currentComponentsHMS = currentTime.timeOfDay(calendar: calendar)
-        let task = taskItems.first(where: { $0.startDate <= currentComponentsHMS && $0.endDate >= currentComponentsHMS })
-        return task
+        let current = now().timeOfDay()
+        return taskItems.first { $0.startDate.timeOfDay() <= current && current < $0.endDate.timeOfDay() }
     }
 
+    /// Primera tarea (en el orden de la lista) que empieza después de la hora actual.
     func getNextTask() -> PictoTask? {
-        let calendar = Calendar.current
-        let currentTime = Date()
-        let currentComponentsHMS = calendar.date(byAdding: .second, value: 1, to: currentTime.timeOfDay(calendar: calendar))!
-        let task = taskItems.first(where: { $0.startDate > currentComponentsHMS })
-        return task
+        let current = now().timeOfDay()
+        return taskItems.first { $0.startDate.timeOfDay() > current }
     }
 
     func getCurrentTaskIndex() -> Int? {
         guard let task = getCurrentTask() else { return nil }
-        if let index = getTaskIndex(task: task) {
-            return index
-        } else {
-            return nil
-        }
+        return getTaskIndex(task: task)
     }
 
     func getNextTaskIndex() -> Int? {
         guard let task = getNextTask() else { return nil }
-        if let index = getTaskIndex(task: task) {
-            return index
-        } else {
-            return nil
-        }
+        return getTaskIndex(task: task)
     }
 
-    func setTaskDone(task: PictoTask) {
-        taskService.markDone(task) {
-            if let index = self.getTaskIndex(task: task) {
-                self.taskItems[index].taskTodayDone = true
-            }
-        }
-    }
-
-    func finishTask(task: PictoTask, isSuccess: Bool) {
-        taskService.finish(task, isSuccess: isSuccess) {
-            if let index = self.getTaskIndex(task: task) {
-                self.taskItems[index].taskTodayDone = true
-            }
-        }
-    }
-
-    func removeTask(index: Int) {
-        let myTask = taskItems[index]
-        taskService.delete(myTask) {
-            DispatchQueue.main.async {
-                self.taskItems.remove(at: index)
-                print("Task with ID \(myTask.id) removed successfully.")
-            }
-        }
-    }
-
-
-    func loadTasks() {
-        isLoading = true
-        taskService.fetchTasks { outcome in
-            switch outcome {
-            case .notAuthenticated, .tokenError, .requestFailed:
-                self.isLoading = false
-            case .missingToken:
-                // Comportamiento original: isLoading se queda a true.
-                break
-            case .loaded(let tasks):
-                self.taskItems = tasks
-                self.isLoading = false
-                print("Tasks loaded successfully.")
-            case .parseFailed(let error):
-                self.isLoading = false
-                print("Error parsing task data: \(error)")
-            }
-        }
-    }
-
-    func isInToday(date: Date, timeIntervalSince1970: TimeInterval) -> Bool? {
+    func isInToday(date: Date, timeIntervalSince1970: TimeInterval) -> Bool {
         return isTimestampInToday(date: date, timeIntervalSince1970: timeIntervalSince1970)
     }
-
 }
 
 

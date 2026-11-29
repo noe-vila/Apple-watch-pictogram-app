@@ -8,7 +8,7 @@ struct MockError: LocalizedError, Equatable {
 }
 
 /// `AuthServiceProtocol` falso. Las completions se llaman de forma síncrona en el hilo
-/// del llamador con los resultados configurados. `currentUser` siempre es `nil`
+/// del llamador con los resultados configurados; `idToken()` devuelve `tokenResult`. `currentUser` siempre es `nil`
 /// (no se puede construir un `FirebaseAuth.User`); la sesión se simula con `currentUserID`.
 final class MockAuthService: AuthServiceProtocol {
     var currentUserID: String?
@@ -20,7 +20,7 @@ final class MockAuthService: AuthServiceProtocol {
     var sendPasswordResetError: Error?
     var signOutError: Error?
     var updatePasswordError: Error?
-    var tokenResult: (uid: String?, token: String?, error: Error?) = ("uid-123", "token-abc", nil)
+    var tokenResult: Result<String, Error> = .success("token-abc")
 
     // Llamadas capturadas
     private(set) var signInCalls: [(email: String, password: String)] = []
@@ -28,7 +28,7 @@ final class MockAuthService: AuthServiceProtocol {
     private(set) var sendPasswordResetCalls: [String] = []
     private(set) var signOutCallCount = 0
     private(set) var updatePasswordCalls: [String] = []
-    private(set) var getIDTokenCallCount = 0
+    private(set) var idTokenCallCount = 0
 
     init(currentUserID: String? = nil) {
         self.currentUserID = currentUserID
@@ -61,10 +61,10 @@ final class MockAuthService: AuthServiceProtocol {
         completion(updatePasswordError)
     }
 
-    /// Igual que `FirebaseAuthService`: sin usuario no llama a `completion`.
-    func getIDToken(completion: @escaping (_ uid: String?, _ idToken: String?, _ error: Error?) -> Void) {
-        getIDTokenCallCount += 1
-        guard currentUserID != nil else { return }
-        completion(tokenResult.uid, tokenResult.token, tokenResult.error)
+    /// Igual que `FirebaseAuthService`: sin usuario lanza `AuthServiceError.notAuthenticated`.
+    func idToken() async throws -> String {
+        idTokenCallCount += 1
+        guard currentUserID != nil else { throw AuthServiceError.notAuthenticated }
+        return try tokenResult.get()
     }
 }

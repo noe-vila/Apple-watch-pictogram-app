@@ -23,9 +23,8 @@ struct HomeView: View {
                             .animation(.default, value: isEditing)
                         if isEditing {
                             Button(action: {
-                                guard let index = taskViewModel.getTaskIndex(task: task) else { return }
-                                withAnimation {
-                                    taskViewModel.removeTask(index: index)
+                                Task {
+                                    await taskViewModel.removeTask(task)
                                 }
                             }) {
                                 Image(systemName: "trash")

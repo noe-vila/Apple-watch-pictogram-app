@@ -18,8 +18,8 @@ struct AddView: View {
     @State private var endTime = Calendar.current.startOfDay(for: .now)
     @State private var isStartTimeModified = false
     @State private var isFormValid = false
-    @State private var showOverlapAlert: Bool = false
-    @State private var overlappedTask: String = ""
+    @State private var showAddErrorAlert: Bool = false
+    @State private var addErrorMessage: String = ""
     @State private var avgColor: UIColor = UIColor.white
     var taskViewModel: TaskViewModel
     @StateObject var searchViewModel = SearchViewModel()
@@ -151,9 +151,9 @@ struct AddView: View {
                 .cornerRadius(5)
         }
         .disabled(!isFormValid)
-        .alert(isPresented: $showOverlapAlert) {
+        .alert(isPresented: $showAddErrorAlert) {
             Alert(title: Text("Error añadiendo tarea"),
-                  message: Text("La tarea que intentas añadir se superpone en el tiempo con \(overlappedTask), por favor, modifica el tiempo para que no se superpongan y vuelve a guardar"),
+                  message: Text(addErrorMessage),
                   dismissButton: .default(Text("OK"))
             )
         }
@@ -176,10 +176,14 @@ struct AddView: View {
                         endDate: endTimeWithHMS,
                         avgColorData: avgColor.encodeToData())
 
-        if let overlapped = taskViewModel.addTask(task) {
-            showOverlapAlert = true
-            overlappedTask = overlapped
-        } else {
+        switch taskViewModel.addTask(task) {
+        case .overlaps(let overlapped):
+            addErrorMessage = "La tarea que intentas añadir se superpone en el tiempo con \(overlapped), por favor, modifica el tiempo para que no se superpongan y vuelve a guardar"
+            showAddErrorAlert = true
+        case .invalidTimeRange:
+            addErrorMessage = "La hora de fin debe ser posterior a la de inicio"
+            showAddErrorAlert = true
+        case .added:
             refreshHome.toggle()
             isPresentingAddView = false
         }

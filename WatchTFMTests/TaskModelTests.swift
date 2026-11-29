@@ -45,11 +45,18 @@ final class TaskModelTests: XCTestCase {
     // MARK: - Equatable / Hashable
 
     func testEqualityIncludesTaskTodayDone() {
+        // Igualdad de valor (sintetizada); las búsquedas en listas usan `id` (ver TaskViewModelTests).
         let a = PictoTask(id: "1", name: "X", startDate: Date(timeIntervalSince1970: 0), endDate: Date(timeIntervalSince1970: 60))
         var b = a
         XCTAssertEqual(a, b)
         b.taskTodayDone = true
-        XCTAssertNotEqual(a, b, "Comportamiento actual: marcar como hecha cambia la igualdad")
+        XCTAssertNotEqual(a, b)
+        XCTAssertEqual(a.id, b.id, "La identidad no cambia al marcarla como hecha")
+    }
+
+    func testIdentifiableIdIsTaskId() {
+        func identity<T: Identifiable>(_ value: T) -> T.ID { value.id }
+        XCTAssertEqual(identity(PictoTask(id: "abc")), "abc")
     }
 
     func testSameDataDifferentIdAreNotEqual() {
@@ -66,36 +73,44 @@ final class TaskModelTests: XCTestCase {
 
     // MARK: - Codable
 
-    func testEncodeUsesAvgColorKeyAndOmitsTaskTodayDone() throws {
+    func testEncodeUsesPropertyNamesIncludingTaskTodayDone() throws {
+        // Bug 3 corregido: clave "avgColorData" (como la REST API) y `taskTodayDone` incluido.
         let task = PictoTask(id: "1", imageData: Data([1]), name: "N", avgColorData: Data([2]), taskTodayDone: true)
         let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(task)) as! [String: Any]
-        XCTAssertEqual(Set(json.keys), ["id", "imageData", "name", "startDate", "endDate", "avgColor"])
-        XCTAssertEqual(json["avgColor"] as? String, Data([2]).base64EncodedString())
+        XCTAssertEqual(Set(json.keys), ["id", "imageData", "name", "startDate", "endDate", "avgColorData", "taskTodayDone"])
+        XCTAssertEqual(json["avgColorData"] as? String, Data([2]).base64EncodedString())
         XCTAssertEqual(json["imageData"] as? String, Data([1]).base64EncodedString())
+        XCTAssertEqual(json["taskTodayDone"] as? Bool, true)
     }
 
-    func testRoundTripPreservesFieldsButResetsTaskTodayDone() throws {
-        let original = PictoTask(id: "1", imageData: Data([1, 2]), name: "N",
-                            startDate: TestHelpers.timeOfDay(10, 0), endDate: TestHelpers.timeOfDay(11, 0),
-                            avgColorData: Data([3]), taskTodayDone: true)
-        let decoded = try JSONDecoder().decode(PictoTask.self, from: JSONEncoder().encode(original))
-        XCTAssertEqual(decoded.id, original.id)
-        XCTAssertEqual(decoded.imageData, original.imageData, "No debe volver a codificar en base64")
-        XCTAssertEqual(decoded.avgColorData, original.avgColorData)
-        XCTAssertEqual(decoded.name, original.name)
-        XCTAssertEqual(decoded.startDate, original.startDate)
-        XCTAssertEqual(decoded.endDate, original.endDate)
-        XCTAssertFalse(decoded.taskTodayDone, "Comportamiento actual: taskTodayDone no se persiste")
+    func testRoundTripPreservesAllFieldsIncludingTaskTodayDone() throws {
+        for done in [true, false] {
+            let original = PictoTask(id: "1", imageData: Data([1, 2]), name: "N",
+                                startDate: TestHelpers.timeOfDay(10, 0), endDate: TestHelpers.timeOfDay(11, 0),
+                                avgColorData: Data([3]), taskTodayDone: done)
+            let decoded = try JSONDecoder().decode(PictoTask.self, from: JSONEncoder().encode(original))
+            XCTAssertEqual(decoded, original)
+            XCTAssertEqual(decoded.imageData, original.imageData, "No debe volver a codificar en base64")
+            XCTAssertEqual(decoded.avgColorData, original.avgColorData)
+            XCTAssertEqual(decoded.taskTodayDone, done)
+        }
     }
 
-    func testDecodeFailsWithAvgColorDataKey() {
-        // El servidor (REST) usa "avgColorData", pero Codable espera "avgColor".
-        let json = #"{"id":"1","imageData":"","name":"N","startDate":0,"endDate":0,"avgColorData":""}"#
+    func testDecodeWithAvgColorDataKeyAndWithoutTaskTodayDone() throws {
+        let json = #"{"id":"1","imageData":"AQ==","name":"N","startDate":0,"endDate":0,"avgColorData":"Ag=="}"#
+        let task = try JSONDecoder().decode(PictoTask.self, from: Data(json.utf8))
+        XCTAssertEqual(task.avgColorData, "Ag==")
+        XCTAssertEqual(task.imageData, "AQ==")
+        XCTAssertFalse(task.taskTodayDone, "Sin la clave, por defecto false")
+    }
+
+    func testDecodeFailsWithOldAvgColorKey() {
+        let json = #"{"id":"1","imageData":"","name":"N","startDate":0,"endDate":0,"avgColor":""}"#
         XCTAssertThrowsError(try JSONDecoder().decode(PictoTask.self, from: Data(json.utf8)))
     }
 
     func testDecodeFailsWhenFieldMissing() {
-        let json = #"{"id":"1","imageData":"","startDate":0,"endDate":0,"avgColor":""}"#
+        let json = #"{"id":"1","imageData":"","startDate":0,"endDate":0,"avgColorData":""}"#
         XCTAssertThrowsError(try JSONDecoder().decode(PictoTask.self, from: Data(json.utf8)))
     }
 

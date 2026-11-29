@@ -15,7 +15,12 @@ protocol AuthServiceProtocol {
     func sendPasswordReset(email: String, completion: @escaping (Error?) -> Void)
     func signOut() throws
     func updatePassword(to newPassword: String, completion: @escaping (Error?) -> Void)
-    func getIDToken(completion: @escaping (_ uid: String?, _ idToken: String?, _ error: Error?) -> Void)
+    /// Token de Firebase refrescado (`forcingRefresh: true`). Sin usuario lanza `AuthServiceError.notAuthenticated`.
+    func idToken() async throws -> String
+}
+
+enum AuthServiceError: Error, Equatable {
+    case notAuthenticated
 }
 
 final class FirebaseAuthService: AuthServiceProtocol {
@@ -57,11 +62,17 @@ final class FirebaseAuthService: AuthServiceProtocol {
         }
     }
 
-    /// Los llamadores comprueban `currentUserID != nil` antes; si no hay usuario no se llama a `completion`.
-    func getIDToken(completion: @escaping (_ uid: String?, _ idToken: String?, _ error: Error?) -> Void) {
-        guard let user = Auth.auth().currentUser else { return }
-        user.getIDTokenForcingRefresh(true) { token, error in
-            completion(user.uid, token, error)
+    func idToken() async throws -> String {
+        guard let user = Auth.auth().currentUser else { throw AuthServiceError.notAuthenticated }
+        return try await withCheckedThrowingContinuation { continuation in
+            user.getIDTokenForcingRefresh(true) { token, error in
+                if let error = error {
+                    continuation.resume(throwing: error)
+                } else {
+                    // Firebase no devuelve token nil sin error; por si acaso, cadena vacía (→ .missingToken).
+                    continuation.resume(returning: token ?? "")
+                }
+            }
         }
     }
 }

@@ -1,37 +1,92 @@
 import Foundation
 @testable import WatchTFM
 
-/// `TaskServiceProtocol` falso: captura las llamadas y guarda los callbacks para que
-/// el test decida cuándo (y desde qué hilo) se disparan.
+/// `TaskServiceProtocol` falso, aislado en `MainActor` (como `TaskViewModel`), así que las
+/// llamadas y su registro quedan serializados con el test. Cada operación devuelve el
+/// resultado configurado; con `suspend…` a `true` la llamada se queda esperando hasta que
+/// el test la libere con `resume…`, para probar intercalados.
+@MainActor
 final class MockTaskService: TaskServiceProtocol {
+    // Resultados configurables
+    var fetchResult: Result<[PictoTask], Error> = .success([])
+    var saveError: Error?
+    var markDoneError: Error?
+    var finishError: Error?
+    var deleteError: Error?
+    var suspendFetches = false
+    var suspendSaves = false
+    var suspendDeletes = false
+
+    // Llamadas capturadas
+    private(set) var fetchCallCount = 0
     private(set) var savedTasks: [PictoTask] = []
-    private(set) var markDoneCalls: [(task: PictoTask, onSuccess: () -> Void)] = []
-    private(set) var finishCalls: [(task: PictoTask, isSuccess: Bool, onSuccess: () -> Void)] = []
-    private(set) var deleteCalls: [(task: PictoTask, onSuccess: () -> Void)] = []
-    private(set) var fetchCompletions: [(TaskFetchOutcome) -> Void] = []
+    private(set) var markDoneCalls: [(taskID: String, date: Date)] = []
+    private(set) var finishCalls: [(taskID: String, isSuccess: Bool, progress: Double)] = []
+    private(set) var deletedIDs: [String] = []
 
-    func save(_ task: PictoTask) {
+    private var fetchWaiters: [CheckedContinuation<Void, Never>] = []
+    private var saveWaiters: [CheckedContinuation<Void, Never>] = []
+    private var deleteWaiters: [CheckedContinuation<Void, Never>] = []
+
+    var pendingFetchCount: Int { fetchWaiters.count }
+    var pendingSaveCount: Int { saveWaiters.count }
+    var pendingDeleteCount: Int { deleteWaiters.count }
+
+    func fetchTasks() async throws -> [PictoTask] {
+        fetchCallCount += 1
+        if suspendFetches { await withCheckedContinuation { fetchWaiters.append($0) } }
+        return try fetchResult.get()
+    }
+
+    func save(_ task: PictoTask) async throws {
         savedTasks.append(task)
+        if suspendSaves { await withCheckedContinuation { saveWaiters.append($0) } }
+        if let saveError = saveError { throw saveError }
     }
 
-    func markDone(_ task: PictoTask, onSuccess: @escaping () -> Void) {
-        markDoneCalls.append((task, onSuccess))
+    func markDone(taskID: String, at date: Date) async throws {
+        markDoneCalls.append((taskID, date))
+        if let markDoneError = markDoneError { throw markDoneError }
     }
 
-    func finish(_ task: PictoTask, isSuccess: Bool, onSuccess: @escaping () -> Void) {
-        finishCalls.append((task, isSuccess, onSuccess))
+    func finish(taskID: String, isSuccess: Bool, progress: Double) async throws {
+        finishCalls.append((taskID, isSuccess, progress))
+        if let finishError = finishError { throw finishError }
     }
 
-    func delete(_ task: PictoTask, onSuccess: @escaping () -> Void) {
-        deleteCalls.append((task, onSuccess))
+    func delete(taskID: String) async throws {
+        deletedIDs.append(taskID)
+        if suspendDeletes { await withCheckedContinuation { deleteWaiters.append($0) } }
+        if let deleteError = deleteError { throw deleteError }
     }
 
-    func fetchTasks(completion: @escaping (TaskFetchOutcome) -> Void) {
-        fetchCompletions.append(completion)
+    func resumeFetches() {
+        let waiters = fetchWaiters
+        fetchWaiters = []
+        waiters.forEach { $0.resume() }
     }
 
-    /// Entrega `outcome` a la última llamada a `fetchTasks`.
-    func completeFetch(_ outcome: TaskFetchOutcome) {
-        fetchCompletions.last?(outcome)
+    /// Libera solo la primera carga en espera (las demás siguen suspendidas).
+    func resumeFirstFetch() {
+        guard !fetchWaiters.isEmpty else { return }
+        fetchWaiters.removeFirst().resume()
+    }
+
+    /// Libera solo el guardado en espera más reciente (los anteriores siguen suspendidos).
+    func resumeLatestSave() {
+        guard !saveWaiters.isEmpty else { return }
+        saveWaiters.removeLast().resume()
+    }
+
+    func resumeSaves() {
+        let waiters = saveWaiters
+        saveWaiters = []
+        waiters.forEach { $0.resume() }
+    }
+
+    func resumeDeletes() {
+        let waiters = deleteWaiters
+        deleteWaiters = []
+        waiters.forEach { $0.resume() }
     }
 }

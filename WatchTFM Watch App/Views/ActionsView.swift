@@ -17,16 +17,14 @@ struct ActionsView: View {
             HStack(spacing: 20) {
                 actionIcon("xmark.circle.fill", color: .red)
                     .onTapGesture {
-                        taskViewModel.finishTask(task: task, isSuccess: false)
-                        taskViewModel.setTaskDone(task: task)
+                        finish(isSuccess: false)
                         task.taskTodayDone = true
                         shouldPresentActions = false
                     }
 
                 actionIcon("checkmark.circle.fill", color: .green)
                     .onTapGesture {
-                        taskViewModel.finishTask(task: task, isSuccess: true)
-                        taskViewModel.setTaskDone(task: task)
+                        finish(isSuccess: true)
                         task.taskTodayDone = true
                         shouldPresentActions = false
                     }
@@ -45,6 +43,14 @@ struct ActionsView: View {
         }
         .navigationTitle("Acciones".uppercased())
         .padding(.top)
+    }
+
+    private func finish(isSuccess: Bool) {
+        let task = task
+        Task {
+            await taskViewModel.finishTask(task: task, isSuccess: isSuccess)
+            await taskViewModel.setTaskDone(task: task)
+        }
     }
 
     private func actionIcon(_ systemName: String, color: Color) -> some View {

@@ -1,8 +1,8 @@
 import XCTest
 @testable import WatchTFM
 
-/// Caracterización de `FirebaseTaskService` (REST de Realtime Database) con
-/// `MockAuthService` + `StubURLProtocol`: sin red ni sesión de Firebase.
+/// `FirebaseTaskService` (REST de Realtime Database) con `MockAuthService` +
+/// `StubURLProtocol`: sin red ni sesión de Firebase.
 final class FirebaseTaskServiceTests: XCTestCase {
 
     private var auth: MockAuthService!
@@ -13,7 +13,7 @@ final class FirebaseTaskServiceTests: XCTestCase {
         super.setUp()
         StubURLProtocol.reset()
         auth = MockAuthService(currentUserID: "uid-123")
-        auth.tokenResult = ("uid-123", "token-abc", nil)
+        auth.tokenResult = .success("token-abc")
         service = FirebaseTaskService(auth: auth, session: StubURLProtocol.makeSession())
     }
 
@@ -32,47 +32,42 @@ final class FirebaseTaskServiceTests: XCTestCase {
                   avgColorData: Data([4, 5]))
     }
 
-    /// Espera a que el stub reciba exactamente una petición y la devuelve.
-    private func waitForSingleRequest(file: StaticString = #filePath, line: UInt = #line) throws -> StubURLProtocol.RecordedRequest {
-        let received = XCTestExpectation(description: "petición recibida")
-        received.assertForOverFulfill = false
-        StubURLProtocol.onRequest = { _ in received.fulfill() }
-        if !StubURLProtocol.recordedRequests.isEmpty { received.fulfill() }
-        wait(for: [received], timeout: 2)
+    /// La única petición registrada.
+    private func singleRequest(file: StaticString = #filePath, line: UInt = #line) throws -> StubURLProtocol.RecordedRequest {
         let requests = StubURLProtocol.recordedRequests
         XCTAssertEqual(requests.count, 1, file: file, line: line)
         return try XCTUnwrap(requests.first, file: file, line: line)
     }
 
-    /// Ejecuta `action` pasándole un `onSuccess` y espera a que se llame (o comprueba que no se llama).
-    private func runExpectingOnSuccess(_ expected: Bool,
-                                       _ action: (@escaping () -> Void) -> Void) -> Bool? {
-        let called = expectation(description: "onSuccess")
-        called.isInverted = !expected
-        var calledOnMain: Bool?
-        action {
-            calledOnMain = Thread.isMainThread
-            called.fulfill()
+    /// Comprueba que `operation` lanza un error que cumple `matches`.
+    private func assertThrows<T>(_ operation: () async throws -> T,
+                                 _ message: String = "",
+                                 file: StaticString = #filePath, line: UInt = #line,
+                                 matches: (Error) -> Bool) async {
+        do {
+            _ = try await operation()
+            XCTFail("Se esperaba un error. \(message)", file: file, line: line)
+        } catch {
+            XCTAssertTrue(matches(error), "Error inesperado: \(error). \(message)", file: file, line: line)
         }
-        wait(for: [called], timeout: expected ? 2 : 0.5)
-        return calledOnMain
     }
 
-    private func fetch() -> (outcome: TaskFetchOutcome, onMain: Bool) {
-        let done = expectation(description: "fetchTasks")
-        var result: (TaskFetchOutcome, Bool)?
-        service.fetchTasks { outcome in
-            result = (outcome, Thread.isMainThread)
-            done.fulfill()
-        }
-        wait(for: [done], timeout: 2)
-        return result!
+    private func assertThrows<T>(_ expected: TaskServiceError,
+                                 file: StaticString = #filePath, line: UInt = #line,
+                                 _ operation: () async throws -> T) async {
+        await assertThrows(operation, "\(expected)", file: file, line: line) { ($0 as? TaskServiceError) == expected }
     }
 
-    private func loadedTasks(_ outcome: TaskFetchOutcome, file: StaticString = #filePath, line: UInt = #line) -> [PictoTask]? {
-        if case .loaded(let tasks) = outcome { return tasks }
-        XCTFail("Se esperaba .loaded, llegó \(outcome)", file: file, line: line)
-        return nil
+    /// Las cinco operaciones del servicio, para comprobar comportamientos comunes.
+    private var allOperations: [(name: String, run: () async throws -> Void)] {
+        let task = makeTask()
+        return [
+            ("fetch", { _ = try await self.service.fetchTasks() }),
+            ("save", { try await self.service.save(task) }),
+            ("markDone", { try await self.service.markDone(taskID: task.id, at: Date()) }),
+            ("finish", { try await self.service.finish(taskID: task.id, isSuccess: true, progress: 0.5) }),
+            ("delete", { try await self.service.delete(taskID: task.id) })
+        ]
     }
 
     private func taskJSON(name: String, start: TimeInterval, end: TimeInterval,
@@ -84,38 +79,77 @@ final class FirebaseTaskServiceTests: XCTestCase {
 
     // MARK: - Sin usuario / token
 
-    func testRequestsWithoutUserSendNothingAndDoNotAskForToken() {
+    func testRequestsWithoutUserThrowNotAuthenticatedAndSendNothing() async {
         auth.currentUserID = nil
-        let task = makeTask()
-        service.save(task)
-        service.markDone(task) { XCTFail("onSuccess sin usuario") }
-        service.finish(task, isSuccess: true) { XCTFail("onSuccess sin usuario") }
-        service.delete(task) { XCTFail("onSuccess sin usuario") }
-        XCTAssertEqual(auth.getIDTokenCallCount, 0)
+        for operation in allOperations {
+            await assertThrows(.notAuthenticated, operation.run)
+        }
+        XCTAssertEqual(auth.idTokenCallCount, 0)
         XCTAssertTrue(StubURLProtocol.recordedRequests.isEmpty)
     }
 
-    func testTokenErrorOrMissingTokenSendsNothing() {
-        let task = makeTask()
-        auth.tokenResult = (nil, nil, MockError(message: "token"))
-        service.save(task)
-        auth.tokenResult = ("uid-123", nil, nil)
-        service.delete(task) { XCTFail("onSuccess sin token") }
-        auth.tokenResult = (nil, "token-abc", nil)
-        service.markDone(task) { XCTFail("onSuccess sin uid") }
-        XCTAssertEqual(auth.getIDTokenCallCount, 3)
+    func testAuthNotAuthenticatedWhileGettingTokenIsNotAuthenticated() async {
+        auth.tokenResult = .failure(AuthServiceError.notAuthenticated)
+        await assertThrows(.notAuthenticated) { try await self.service.fetchTasks() }
         XCTAssertTrue(StubURLProtocol.recordedRequests.isEmpty)
+    }
+
+    func testTokenErrorIsRethrownAndSendsNothing() async {
+        auth.tokenResult = .failure(MockError(message: "token"))
+        for operation in allOperations {
+            await assertThrows(operation.run, operation.name) { ($0 as? MockError)?.message == "token" }
+        }
+        XCTAssertEqual(auth.idTokenCallCount, 5)
+        XCTAssertTrue(StubURLProtocol.recordedRequests.isEmpty)
+    }
+
+    func testEmptyTokenIsMissingTokenAndSendsNothing() async {
+        auth.tokenResult = .success("")
+        for operation in allOperations {
+            await assertThrows(.missingToken, operation.run)
+        }
+        XCTAssertTrue(StubURLProtocol.recordedRequests.isEmpty)
+    }
+
+    // MARK: - Códigos HTTP (Bug 17)
+
+    func testEveryRequestRequires2xx() async {
+        for status in [401, 404, 500] {
+            StubURLProtocol.handler = { _ in .json(#"{"error":"Permission denied"}"#, status: status) }
+            for operation in allOperations {
+                await assertThrows(.http(statusCode: status), operation.run)
+            }
+        }
+        XCTAssertEqual(StubURLProtocol.recordedRequests.count, 15)
+    }
+
+    func testEvery2xxSucceeds() async throws {
+        for status in [200, 201] {
+            StubURLProtocol.handler = { _ in .json("null", status: status) }
+            for operation in allOperations {
+                try await operation.run()
+            }
+        }
+    }
+
+    func testTransportErrorIsRethrown() async {
+        StubURLProtocol.handler = { _ in .failure() }
+        for operation in allOperations {
+            await assertThrows(operation.run, operation.name) { ($0 as? URLError)?.code == .notConnectedToInternet }
+        }
+        XCTAssertEqual(StubURLProtocol.recordedRequests.count, 5)
     }
 
     // MARK: - save
 
-    func testSavePostsTaskJSONToTaskItems() throws {
+    func testSavePutsTaskJSONToItsOwnNode() async throws {
+        // Bug 15 corregido: PUT a /taskItems/{id}.json, el id local es la clave en Firebase.
         let task = makeTask()
-        service.save(task)
-        let request = try waitForSingleRequest()
+        try await service.save(task)
+        let request = try singleRequest()
 
-        XCTAssertEqual(request.url.absoluteString, base + "/users/uid-123/taskItems.json?auth=token-abc")
-        XCTAssertEqual(request.method, "POST")
+        XCTAssertEqual(request.url.absoluteString, base + "/users/uid-123/taskItems/task-1.json?auth=token-abc")
+        XCTAssertEqual(request.method, "PUT")
         let body = try request.jsonBody()
         XCTAssertEqual(Set(body.keys), ["imageData", "name", "startDate", "endDate", "avgColorData"])
         XCTAssertEqual(body["imageData"] as? String, "AQID")
@@ -123,167 +157,107 @@ final class FirebaseTaskServiceTests: XCTestCase {
         XCTAssertEqual(body["name"] as? String, "Desayuno")
         XCTAssertEqual(body["startDate"] as? Double, task.startDate.timeIntervalSince1970)
         XCTAssertEqual(body["endDate"] as? Double, task.endDate.timeIntervalSince1970)
-        XCTAssertNil(body["id"], "El id local no se envía (Bug 15)")
+        XCTAssertNil(body["id"], "El id va en la ruta, no en el cuerpo")
+    }
+
+    func testSavedTaskIsReadBackWithTheSameId() async throws {
+        try await service.save(makeTask(id: "local-uuid"))
+        let saved = try XCTUnwrap(StubURLProtocol.recordedRequests.first?.body)
+        let savedJSON = String(decoding: saved, as: UTF8.self)
+        StubURLProtocol.handler = { _ in .json(#"{"local-uuid":\#(savedJSON)}"#) }
+        let tasks = try await service.fetchTasks()
+        XCTAssertEqual(tasks.map(\.id), ["local-uuid"])
+        XCTAssertEqual(tasks.first?.name, "Desayuno")
     }
 
     // MARK: - markDone
 
-    func testMarkDonePatchesLastTimeTaskDoneAndCallsOnSuccessOffMain() throws {
-        let before = Date().timeIntervalSince1970
-        let onMain = runExpectingOnSuccess(true) { service.markDone(makeTask(), onSuccess: $0) }
-        let after = Date().timeIntervalSince1970
-        XCTAssertEqual(onMain, false, "Comportamiento actual: onSuccess en la cola de URLSession")
-
-        let request = try waitForSingleRequest()
-        XCTAssertEqual(request.url.absoluteString, base + "/users/uid-123/taskItems/task-1/.json?auth=token-abc")
+    func testMarkDonePatchesLastTimeTaskDoneOnTheTaskNode() async throws {
+        let date = Date(timeIntervalSince1970: 1_700_000_000)
+        try await service.markDone(taskID: "task-1", at: date)
+        let request = try singleRequest()
+        XCTAssertEqual(request.url.absoluteString, base + "/users/uid-123/taskItems/task-1.json?auth=token-abc")
         XCTAssertEqual(request.method, "PATCH")
         let body = try request.jsonBody()
         XCTAssertEqual(Array(body.keys), ["lastTimeTaskDone"])
-        let timestamp = try XCTUnwrap(body["lastTimeTaskDone"] as? Double)
-        XCTAssertGreaterThanOrEqual(timestamp, before)
-        XCTAssertLessThanOrEqual(timestamp, after)
-    }
-
-    func testMarkDoneNon2xxDoesNotCallOnSuccess() throws {
-        StubURLProtocol.handler = { _ in .json(#"{"error":"Permission denied"}"#, status: 401) }
-        _ = runExpectingOnSuccess(false) { service.markDone(makeTask(), onSuccess: $0) }
-        XCTAssertEqual(try waitForSingleRequest().method, "PATCH")
-    }
-
-    func testMarkDoneTransportErrorDoesNotCallOnSuccess() throws {
-        StubURLProtocol.handler = { _ in .failure() }
-        _ = runExpectingOnSuccess(false) { service.markDone(makeTask(), onSuccess: $0) }
-        XCTAssertEqual(StubURLProtocol.recordedRequests.count, 1)
+        XCTAssertEqual(body["lastTimeTaskDone"] as? Double, 1_700_000_000)
     }
 
     // MARK: - finish
 
-    func testFinishSuccessPatchesOneProgressEntryUnderSuccess() throws {
-        let onMain = runExpectingOnSuccess(true) { service.finish(makeTask(), isSuccess: true, onSuccess: $0) }
-        XCTAssertEqual(onMain, false)
-
-        let request = try waitForSingleRequest()
+    func testFinishSuccessPatchesOneProgressEntryUnderSuccess() async throws {
+        try await service.finish(taskID: "task-1", isSuccess: true, progress: 0.25)
+        let request = try singleRequest()
         XCTAssertEqual(request.url.absoluteString, base + "/users/uid-123/taskItems/task-1/success.json?auth=token-abc")
         XCTAssertEqual(request.method, "PATCH")
-        try assertSingleProgressEntry(request)
+        try assertSingleProgressEntry(request, 0.25)
     }
 
-    func testFinishFailurePatchesUnderFailed() throws {
-        let onMain = runExpectingOnSuccess(true) { service.finish(makeTask(), isSuccess: false, onSuccess: $0) }
-        XCTAssertEqual(onMain, false)
-
-        let request = try waitForSingleRequest()
+    func testFinishFailurePatchesUnderFailed() async throws {
+        try await service.finish(taskID: "task-1", isSuccess: false, progress: 1)
+        let request = try singleRequest()
         XCTAssertEqual(request.url.absoluteString, base + "/users/uid-123/taskItems/task-1/failed.json?auth=token-abc")
         XCTAssertEqual(request.method, "PATCH")
-        try assertSingleProgressEntry(request)
+        try assertSingleProgressEntry(request, 1)
     }
 
-    func testFinishNon2xxDoesNotCallOnSuccess() {
-        StubURLProtocol.handler = { _ in Response(statusCode: 500) }
-        _ = runExpectingOnSuccess(false) { service.finish(makeTask(), isSuccess: true, onSuccess: $0) }
-        XCTAssertEqual(StubURLProtocol.recordedRequests.count, 1)
-    }
-
-    private func assertSingleProgressEntry(_ request: StubURLProtocol.RecordedRequest) throws {
+    private func assertSingleProgressEntry(_ request: StubURLProtocol.RecordedRequest, _ expected: Double) throws {
         let body = try request.jsonBody()
         XCTAssertEqual(body.count, 1)
         let key = try XCTUnwrap(body.keys.first)
         XCTAssertNotNil(UUID(uuidString: key), "La clave es un UUID nuevo: \(key)")
-        let progress = try XCTUnwrap(body[key] as? Double)
-        XCTAssertGreaterThanOrEqual(progress, 0)
-        XCTAssertLessThanOrEqual(progress, 1)
+        XCTAssertEqual(body[key] as? Double, expected)
     }
 
     // MARK: - delete
 
-    func testDeleteSendsDeleteToTaskNodeAndCallsOnSuccessOffMain() throws {
-        let onMain = runExpectingOnSuccess(true) { service.delete(makeTask(id: "-Nabc"), onSuccess: $0) }
-        XCTAssertEqual(onMain, false)
-
-        let request = try waitForSingleRequest()
+    func testDeleteSendsDeleteToTaskNode() async throws {
+        try await service.delete(taskID: "-Nabc")
+        let request = try singleRequest()
         XCTAssertEqual(request.url.absoluteString, base + "/users/uid-123/taskItems/-Nabc.json?auth=token-abc")
         XCTAssertEqual(request.method, "DELETE")
         XCTAssertTrue(request.body?.isEmpty ?? true)
     }
 
-    func testDeleteNon2xxOrTransportErrorDoesNotCallOnSuccess() {
-        StubURLProtocol.handler = { _ in Response(statusCode: 404) }
-        _ = runExpectingOnSuccess(false) { service.delete(makeTask(), onSuccess: $0) }
-        StubURLProtocol.handler = { _ in .failure() }
-        _ = runExpectingOnSuccess(false) { service.delete(makeTask(), onSuccess: $0) }
-        XCTAssertEqual(StubURLProtocol.recordedRequests.count, 2)
-    }
+    // MARK: - fetchTasks
 
-    // MARK: - fetchTasks: ramas de error
-
-    func testFetchWithoutUserIsNotAuthenticatedSynchronously() {
-        auth.currentUserID = nil
-        var outcome: TaskFetchOutcome?
-        service.fetchTasks { outcome = $0 }
-        guard case .notAuthenticated? = outcome else { return XCTFail("Llegó \(String(describing: outcome))") }
-        XCTAssertEqual(auth.getIDTokenCallCount, 0)
-        XCTAssertTrue(StubURLProtocol.recordedRequests.isEmpty)
-    }
-
-    func testFetchTokenError() {
-        auth.tokenResult = (nil, nil, MockError(message: "token"))
-        var outcome: TaskFetchOutcome?
-        service.fetchTasks { outcome = $0 }
-        guard case .tokenError? = outcome else { return XCTFail("Llegó \(String(describing: outcome))") }
-        XCTAssertTrue(StubURLProtocol.recordedRequests.isEmpty)
-    }
-
-    func testFetchMissingTokenOrUid() {
-        for result: (String?, String?) in [("uid-123", nil), (nil, "token-abc")] {
-            auth.tokenResult = (result.0, result.1, nil)
-            var outcome: TaskFetchOutcome?
-            service.fetchTasks { outcome = $0 }
-            guard case .missingToken? = outcome else { return XCTFail("Llegó \(String(describing: outcome))") }
-        }
-        XCTAssertTrue(StubURLProtocol.recordedRequests.isEmpty)
-    }
-
-    func testFetchTransportErrorIsRequestFailedOffMain() throws {
-        StubURLProtocol.handler = { _ in .failure() }
-        let result = fetch()
-        guard case .requestFailed = result.outcome else { return XCTFail("Llegó \(result.outcome)") }
-        XCTAssertFalse(result.onMain, "Comportamiento actual: .requestFailed no se despacha a main")
-    }
-
-    func testFetchNullBodyIsParseFailed() {
-        // JSONSerialization sin .fragmentsAllowed: el `null` que devuelve Firebase para un
-        // usuario sin tareas se trata como error de parseo (no como lista vacía).
-        StubURLProtocol.handler = { _ in .json("null") }
-        let result = fetch()
-        guard case .parseFailed = result.outcome else { return XCTFail("Llegó \(result.outcome)") }
-        XCTAssertTrue(result.onMain)
-    }
-
-    // MARK: - fetchTasks: carga
-
-    func testFetchSendsGetToTaskItems() throws {
+    func testFetchSendsGetToTaskItems() async throws {
         StubURLProtocol.handler = { _ in .json("{}") }
-        _ = fetch()
-        let request = try waitForSingleRequest()
+        _ = try await service.fetchTasks()
+        let request = try singleRequest()
         XCTAssertEqual(request.url.absoluteString, base + "/users/uid-123/taskItems.json?auth=token-abc")
         XCTAssertEqual(request.method, "GET")
     }
 
-    func testFetchEmptyArrayBodyLoadsNothing() {
-        StubURLProtocol.handler = { _ in .json("[]") }
-        let result = fetch()
-        XCTAssertEqual(loadedTasks(result.outcome)?.count, 0)
-        XCTAssertTrue(result.onMain)
+    func testFetchNullBodyIsEmptyList() async throws {
+        // Bug 17 corregido: un usuario sin tareas (`null`) es una lista vacía.
+        StubURLProtocol.handler = { _ in .json("null") }
+        let tasks = try await service.fetchTasks()
+        XCTAssertTrue(tasks.isEmpty)
     }
 
-    func testFetchDoesNotCheckHTTPStatus() {
-        // Un 401 con cuerpo de error de Firebase se parsea como diccionario: su única
-        // entrada no es una tarea válida y se descarta, así que llega `.loaded([])`.
+    func testFetchNonDictionaryJSONLoadsNothing() async throws {
+        for body in ["[]", "{}", "42", #""texto""#] {
+            StubURLProtocol.handler = { _ in .json(body) }
+            let tasks = try await service.fetchTasks()
+            XCTAssertTrue(tasks.isEmpty, body)
+        }
+    }
+
+    func testFetchUndecodableBodyIsInvalidResponse() async {
+        for body in ["", "no es json", "{"] {
+            StubURLProtocol.handler = { _ in .json(body) }
+            await assertThrows(.invalidResponse) { try await self.service.fetchTasks() }
+        }
+    }
+
+    func testFetch401IsAnErrorNotAnEmptyList() async {
+        // Bug 17 corregido: antes el cuerpo {"error": …} de un 401 llegaba como `.loaded([])`.
         StubURLProtocol.handler = { _ in .json(#"{"error":"Permission denied"}"#, status: 401) }
-        XCTAssertEqual(loadedTasks(fetch().outcome)?.count, 0)
+        await assertThrows(.http(statusCode: 401)) { try await self.service.fetchTasks() }
     }
 
-    func testFetchLoadsSortedTasksSkipsInvalidOnesOnMain() throws {
+    func testFetchLoadsSortedTasksSkipsInvalidOnes() async throws {
         let nine = TestHelpers.timeOfDay(9, 0).timeIntervalSince1970
         let seven = TestHelpers.timeOfDay(7, 0).timeIntervalSince1970
         let json = """
@@ -296,9 +270,7 @@ final class FirebaseTaskServiceTests: XCTestCase {
         }
         """
         StubURLProtocol.handler = { _ in .json(json) }
-        let result = fetch()
-        XCTAssertTrue(result.onMain)
-        let tasks = try XCTUnwrap(loadedTasks(result.outcome))
+        let tasks = try await service.fetchTasks()
         XCTAssertEqual(tasks.map(\.id), ["-Na", "-Nb"])
         XCTAssertEqual(tasks.map(\.name), ["Levantarse", "Comer"])
         XCTAssertEqual(tasks[0].startDate.timeIntervalSince1970, seven)
@@ -307,7 +279,7 @@ final class FirebaseTaskServiceTests: XCTestCase {
         XCTAssertEqual(tasks[0].avgColorData, "BAU=")
     }
 
-    func testFetchTaskTodayDoneComesFromLastTimeTaskDone() throws {
+    func testFetchTaskTodayDoneComesFromLastTimeTaskDone() async throws {
         let todayStart = Calendar.current.startOfDay(for: Date())
         let json = """
         {
@@ -317,10 +289,8 @@ final class FirebaseTaskServiceTests: XCTestCase {
         }
         """
         StubURLProtocol.handler = { _ in .json(json) }
-        let tasks = try XCTUnwrap(loadedTasks(fetch().outcome))
+        let tasks = try await service.fetchTasks()
         let done = Dictionary(uniqueKeysWithValues: tasks.map { ($0.id, $0.taskTodayDone) })
         XCTAssertEqual(done, ["-Ntoday": true, "-Nyesterday": false, "-Nnever": false])
     }
 }
-
-private typealias Response = StubURLProtocol.Response

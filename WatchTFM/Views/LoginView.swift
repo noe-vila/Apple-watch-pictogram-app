@@ -175,11 +175,8 @@ struct LoginButtonView: View {
                     if viewModel.isLoggedIn {
                         viewModel.profileLogin()
                     } else {
-                        viewModel.firebaseLogin { success in
-                            if success {
-                                taskViewModel.loadTasks()
-                            }
-                        }
+                        // El cambio de `isLoggedIn` dispara la carga de tareas en ContentView.
+                        viewModel.firebaseLogin { _ in }
                     }
                 }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) {

@@ -15,14 +15,28 @@ struct ContentView: View {
     @ObservedObject private var connectivityManager = WatchConnectivityManager.shared
     
     var body: some View {
-        if loginViewModel.isLoggedIn {
-            if taskViewModel.isLoading {
-                ProgressView()
+        Group {
+            if loginViewModel.isLoggedIn {
+                if taskViewModel.isLoading {
+                    ProgressView()
+                } else {
+                    TaskListView()
+                }
             } else {
-                TaskListView()
+                LoginView(viewModel: loginViewModel, refreshHome: $refreshHome)
             }
-        } else {
-            LoginView(viewModel: loginViewModel, refreshHome: $refreshHome)
+        }
+        .task(id: loginViewModel.isLoggedIn) {
+            if loginViewModel.isLoggedIn {
+                await taskViewModel.loadTasks()
+            } else {
+                taskViewModel.reset()
+            }
+        }
+        .alert(item: $taskViewModel.error) { error in
+            Alert(title: Text("Error"),
+                  message: Text(error.message),
+                  dismissButton: .default(Text("OK")))
         }
     }
 }

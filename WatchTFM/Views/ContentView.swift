@@ -68,6 +68,18 @@ struct ContentView: View {
                     .navigationBarHidden(false)
             }
         }
+        .task(id: loginViewModel.isLoggedIn) {
+            if loginViewModel.isLoggedIn {
+                await taskViewModel.loadTasks()
+            } else {
+                taskViewModel.reset()
+            }
+        }
+        .alert(item: $taskViewModel.error) { error in
+            Alert(title: Text("Error"),
+                  message: Text(error.message),
+                  dismissButton: .default(Text("OK")))
+        }
     }
 }
 

@@ -38,6 +38,24 @@ enum TestHelpers {
         try XCTSkipIf(LoginViewModel().isLoggedIn, "Hay un usuario de Firebase en el simulador y no se pudo cerrar sesión")
     }
 
+    /// Fecha real fija (15/3/2026) a la hora indicada, para el reloj inyectado de `TaskViewModel`.
+    static func clock(_ hour: Int, _ minute: Int, _ second: Int = 0) -> Date {
+        Calendar.current.date(from: DateComponents(year: 2026, month: 3, day: 15, hour: hour, minute: minute, second: second))!
+    }
+
+    /// Cede el `MainActor` hasta que `condition` se cumpla (máx. ~2 s).
+    @MainActor
+    static func waitUntil(_ description: String = "condición",
+                          file: StaticString = #filePath, line: UInt = #line,
+                          _ condition: () -> Bool) async {
+        for _ in 0..<2000 {
+            if condition() { return }
+            await Task.yield()
+            try? await Task.sleep(nanoseconds: 1_000_000)
+        }
+        XCTFail("No se cumplió: \(description)", file: file, line: line)
+    }
+
     static func makeTask(_ name: String, from start: Date, to end: Date, id: String = UUID().uuidString) -> PictoTask {
         PictoTask(id: id, name: name, startDate: start, endDate: end)
     }

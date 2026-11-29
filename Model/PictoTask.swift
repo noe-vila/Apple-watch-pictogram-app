@@ -8,7 +8,9 @@
 import Foundation
 import SwiftUI
 
-struct PictoTask: Equatable, Codable, Hashable {
+/// `Equatable`/`Hashable` son sintetizados (igualdad de valor, incluye `taskTodayDone`).
+/// Para localizar una tarea en una lista usa siempre su `id`, nunca `==`.
+struct PictoTask: Identifiable, Equatable, Codable, Hashable {
     let id: String
     let imageData: String
     let name: String
@@ -30,24 +32,13 @@ struct PictoTask: Equatable, Codable, Hashable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.id = try container.decode(String.self, forKey: .id)
-        let imageDataString = try container.decode(String.self, forKey: .imageData)
-        self.imageData = imageDataString
+        self.imageData = try container.decode(String.self, forKey: .imageData)
         self.name = try container.decode(String.self, forKey: .name)
         self.startDate = try container.decode(Date.self, forKey: .startDate)
         self.endDate = try container.decode(Date.self, forKey: .endDate)
-        let avgColorDataString = try container.decode(String.self, forKey: .avgColor)
-        self.avgColorData = avgColorDataString
-        self.taskTodayDone = false
-    }
-    
-    func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(id, forKey: .id)
-        try container.encode(imageData, forKey: .imageData)
-        try container.encode(name, forKey: .name)
-        try container.encode(startDate, forKey: .startDate)
-        try container.encode(endDate, forKey: .endDate)
-        try container.encode(avgColorData, forKey: .avgColor)
+        self.avgColorData = try container.decode(String.self, forKey: .avgColorData)
+        // Datos codificados antes de persistir `taskTodayDone` no lo incluyen.
+        self.taskTodayDone = try container.decodeIfPresent(Bool.self, forKey: .taskTodayDone) ?? false
     }
     
     private enum CodingKeys: String, CodingKey {
@@ -56,7 +47,8 @@ struct PictoTask: Equatable, Codable, Hashable {
         case name
         case startDate
         case endDate
-        case avgColor
+        case avgColorData
+        case taskTodayDone
     }
 }
 

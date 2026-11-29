@@ -1,14 +1,19 @@
 import XCTest
+import Combine
 @testable import WatchTFM
 
-/// Caracterización de `TaskViewModel` con `MockTaskService`: efectos de cada
-/// `TaskFetchOutcome` y de los callbacks de éxito de las operaciones de red.
+/// `TaskViewModel` con `MockTaskService`: carga, errores publicados, guardado optimista con
+/// deshacer, borrado por id y marcado como hecha. Más un par de pruebas extremo a extremo
+/// con `FirebaseTaskService` + `StubURLProtocol`.
+@MainActor
 final class TaskViewModelServiceTests: XCTestCase {
 
     private var service: MockTaskService!
+    private var now = TestHelpers.clock(8, 30)
 
     override func setUp() {
         super.setUp()
+        now = TestHelpers.clock(8, 30)
         service = MockTaskService()
         StubURLProtocol.reset()
     }
@@ -23,173 +28,405 @@ final class TaskViewModelServiceTests: XCTestCase {
         TestHelpers.makeTask(name, from: TestHelpers.timeOfDay(startHour, 0), to: TestHelpers.timeOfDay(endHour, 0), id: id)
     }
 
+    private func makeViewModel() -> TaskViewModel {
+        TaskViewModel(taskService: service, now: { [unowned self] in self.now })
+    }
+
     /// View model con `tasks` ya cargadas a través del mock.
-    private func loadedViewModel(_ tasks: [PictoTask]) -> TaskViewModel {
-        let vm = TaskViewModel(taskService: service)
-        service.completeFetch(.loaded(tasks))
+    private func loadedViewModel(_ tasks: [PictoTask]) async -> TaskViewModel {
+        let vm = makeViewModel()
+        service.fetchResult = .success(tasks)
+        await vm.loadTasks()
         return vm
     }
 
     // MARK: - init / loadTasks
 
-    func testInitTriggersOneFetchAndSetsLoading() {
-        let vm = TaskViewModel(taskService: service)
-        XCTAssertEqual(service.fetchCompletions.count, 1)
-        XCTAssertTrue(vm.isLoading)
+    func testInitDoesNotFetch() {
+        let vm = makeViewModel()
+        XCTAssertEqual(service.fetchCallCount, 0)
+        XCTAssertFalse(vm.isLoading)
         XCTAssertTrue(vm.getTaskItems().isEmpty)
     }
 
-    func testLoadTasksCallsFetchAgain() {
-        let vm = loadedViewModel([])
-        XCTAssertFalse(vm.isLoading)
-        vm.loadTasks()
+    func testLoadTasksIsLoadingWhileFetching() async {
+        let vm = makeViewModel()
+        service.suspendFetches = true
+        service.fetchResult = .success([task("A", 8, 9)])
+        let load = Task { await vm.loadTasks() }
+        await TestHelpers.waitUntil("fetch en curso") { self.service.pendingFetchCount == 1 }
         XCTAssertTrue(vm.isLoading)
-        XCTAssertEqual(service.fetchCompletions.count, 2)
+        XCTAssertTrue(vm.getTaskItems().isEmpty)
+        service.resumeFetches()
+        await load.value
+        XCTAssertFalse(vm.isLoading)
+        XCTAssertEqual(vm.getTaskItems().map(\.name), ["A"])
+        XCTAssertEqual(service.fetchCallCount, 1)
     }
 
-    func testFailureOutcomesClearLoadingAndKeepItems() {
-        let outcomes: [TaskFetchOutcome] = [.notAuthenticated, .tokenError, .requestFailed, .parseFailed(MockError(message: "json"))]
-        for outcome in outcomes {
+    func testLoadedReplacesItemsAsDelivered() async {
+        let a = task("A", 10, 11), b = task("B", 8, 9)
+        let vm = await loadedViewModel([b])
+        service.fetchResult = .success([a, b])
+        await vm.loadTasks()
+        // El view model no reordena: confía en el orden que da el servicio.
+        XCTAssertEqual(vm.getTaskItems(), [a, b])
+        XCTAssertEqual(service.fetchCallCount, 2)
+        XCTAssertNil(vm.error)
+    }
+
+    func testLoadFailuresKeepItemsSetErrorAndClearLoading() async {
+        // Bug 5 corregido: ninguna rama (tampoco .missingToken) deja isLoading a true.
+        // Bug 17 (parte VM): un 401 es un error, no una lista vacía.
+        let errors: [Error] = [TaskServiceError.missingToken, TaskServiceError.http(statusCode: 401),
+                               TaskServiceError.invalidResponse, URLError(.notConnectedToInternet),
+                               MockError(message: "token")]
+        for failure in errors {
             let existing = task("A", 8, 9)
-            let vm = loadedViewModel([existing])
-            vm.loadTasks()
-            service.completeFetch(outcome)
-            XCTAssertFalse(vm.isLoading, "\(outcome)")
-            XCTAssertEqual(vm.getTaskItems(), [existing], "\(outcome)")
+            let vm = await loadedViewModel([existing])
+            service.fetchResult = .failure(failure)
+            await vm.loadTasks()
+            XCTAssertFalse(vm.isLoading, "\(failure)")
+            XCTAssertEqual(vm.getTaskItems(), [existing], "\(failure)")
+            XCTAssertEqual(vm.error?.message, "No se pudieron cargar las tareas. Comprueba tu conexión.", "\(failure)")
         }
     }
 
-    func testMissingTokenKnownBug5LeavesLoadingTrue() {
-        // REFACTOR_PLAN Bug 5: con idToken nil, isLoading se queda a true para siempre.
-        let vm = TaskViewModel(taskService: service)
-        service.completeFetch(.missingToken)
-        XCTAssertTrue(vm.isLoading)
+    func testLoadNotAuthenticatedClearsItemsWithoutError() async {
+        let vm = await loadedViewModel([task("A", 8, 9)])
+        service.fetchResult = .failure(TaskServiceError.notAuthenticated)
+        await vm.loadTasks()
         XCTAssertTrue(vm.getTaskItems().isEmpty)
+        XCTAssertNil(vm.error)
+        XCTAssertFalse(vm.isLoading)
     }
 
-    func testLoadedReplacesItemsAsDelivered() {
-        let a = task("A", 10, 11), b = task("B", 8, 9)
-        let vm = loadedViewModel([b])
-        vm.loadTasks()
-        // El view model no reordena: confía en el orden que da el servicio.
-        service.completeFetch(.loaded([a, b]))
+    func testCancelledLoadDoesNotTouchItems() async {
+        // Al cerrar sesión, `.task(id:)` cancela la carga: su resultado no debe repoblar la lista.
+        let vm = makeViewModel()
+        service.suspendFetches = true
+        service.fetchResult = .success([task("Del usuario anterior", 8, 9)])
+        let load = Task { await vm.loadTasks() }
+        await TestHelpers.waitUntil("fetch en curso") { self.service.pendingFetchCount == 1 }
+        load.cancel()
+        vm.reset()
+        service.resumeFetches()
+        await load.value
+        XCTAssertTrue(vm.getTaskItems().isEmpty)
+        XCTAssertNil(vm.error)
         XCTAssertFalse(vm.isLoading)
-        XCTAssertEqual(vm.getTaskItems(), [a, b])
+    }
+
+    func testNewerLoadWinsAndOlderLoadDoesNotClearLoading() async {
+        // Logout + login rápidos: la carga antigua termina tarde y no debe pisar a la nueva.
+        let vm = makeViewModel()
+        service.suspendFetches = true
+        service.fetchResult = .success([task("Viejo", 8, 9)])
+        let first = Task { await vm.loadTasks() }
+        await TestHelpers.waitUntil("primer fetch en curso") { self.service.pendingFetchCount == 1 }
+        let second = Task { await vm.loadTasks() }
+        await TestHelpers.waitUntil("segundo fetch en curso") { self.service.pendingFetchCount == 2 }
+
+        service.resumeFirstFetch()
+        await first.value
+        XCTAssertTrue(vm.getTaskItems().isEmpty, "el resultado de la carga antigua se descarta")
+        XCTAssertTrue(vm.isLoading, "la carga nueva sigue en curso")
+
+        service.fetchResult = .success([task("Nuevo", 10, 11)])
+        service.resumeFetches()
+        await second.value
+        XCTAssertEqual(vm.getTaskItems().map(\.name), ["Nuevo"])
+        XCTAssertFalse(vm.isLoading)
+    }
+
+    // MARK: - reset
+
+    func testResetClearsItemsAndError() async {
+        let vm = await loadedViewModel([task("A", 8, 9), task("B", 10, 11)])
+        service.fetchResult = .failure(TaskServiceError.http(statusCode: 500))
+        await vm.loadTasks()
+        XCTAssertNotNil(vm.error)
+        vm.reset()
+        XCTAssertTrue(vm.getTaskItems().isEmpty)
+        XCTAssertNil(vm.error)
     }
 
     // MARK: - addTask
 
-    func testAddTaskSavesOnce() {
-        let vm = loadedViewModel([])
+    func testAddTaskSavesOnce() async {
+        let vm = await loadedViewModel([])
         let new = task("Nueva", 8, 9)
-        XCTAssertNil(vm.addTask(new))
+        XCTAssertEqual(vm.addTask(new), .added)
+        await vm.pendingSave?.value
         XCTAssertEqual(service.savedTasks, [new])
+        XCTAssertEqual(vm.getTaskItems(), [new])
+        XCTAssertNil(vm.error)
     }
 
-    func testAddTaskWithOverlapDoesNotSave() {
-        let vm = loadedViewModel([task("Existente", 8, 10)])
-        XCTAssertEqual(vm.addTask(task("Solapada", 9, 11)), "Existente")
+    func testAddTaskIsVisibleBeforeSaveCompletes() async {
+        let vm = await loadedViewModel([])
+        service.suspendSaves = true
+        let new = task("Nueva", 8, 9)
+        vm.addTask(new)
+        XCTAssertEqual(vm.getTaskItems(), [new], "Inserción optimista")
+        await TestHelpers.waitUntil("save en curso") { self.service.pendingSaveCount == 1 }
+        service.resumeSaves()
+        await vm.pendingSave?.value
+        XCTAssertEqual(vm.getTaskItems(), [new])
+    }
+
+    func testFailedSaveRollsBackAndSetsError() async {
+        // N1: si el guardado falla, la tarea desaparece de la lista y se avisa.
+        let existing = task("Existente", 10, 11)
+        let vm = await loadedViewModel([existing])
+        service.saveError = TaskServiceError.http(statusCode: 401)
+        let new = task("Nueva", 8, 9)
+        XCTAssertEqual(vm.addTask(new), .added)
+        XCTAssertEqual(vm.getTaskItems(), [new, existing])
+        await vm.pendingSave?.value
+        XCTAssertEqual(vm.getTaskItems(), [existing])
+        XCTAssertEqual(vm.error?.message, "No se pudo guardar la tarea. Se ha deshecho el cambio.")
+    }
+
+    func testFailedSaveRollsBackOnlyThatTaskAfterOtherChanges() async {
+        let vm = await loadedViewModel([])
+        service.suspendSaves = true
+        let failing = task("Falla", 8, 9)
+        vm.addTask(failing)
+        let failingSave = vm.pendingSave
+        await TestHelpers.waitUntil("save en curso") { self.service.pendingSaveCount == 1 }
+        // Mientras tanto se añade (y se guarda) otra tarea antes en la lista: cambian los índices.
+        service.suspendSaves = false
+        let other = task("Otra", 6, 7)
+        vm.addTask(other)
+        await vm.pendingSave?.value
+        service.saveError = MockError(message: "red")
+        service.resumeSaves()
+        await failingSave?.value
+        XCTAssertEqual(vm.getTaskItems(), [other])
+        XCTAssertNotNil(vm.error)
+    }
+
+    func testAddTaskWithOverlapOrInvalidRangeDoesNotSave() async {
+        let vm = await loadedViewModel([task("Existente", 8, 10)])
+        XCTAssertEqual(vm.addTask(task("Solapada", 9, 11)), .overlaps(taskName: "Existente"))
+        XCTAssertEqual(vm.addTask(task("Al revés", 12, 11)), .invalidTimeRange)
+        XCTAssertNil(vm.pendingSave)
         XCTAssertTrue(service.savedTasks.isEmpty)
         XCTAssertEqual(vm.getTotalTasks(), 1)
     }
 
-    func testAddTaskKnownBug15KeepsLocalIdAfterSave() {
-        // REFACTOR_PLAN Bug 15: el id local (UUID) no se sustituye por la clave del POST,
-        // así que las operaciones siguientes apuntan a un nodo inexistente.
-        let vm = loadedViewModel([])
+    func testAddTaskUsesLocalIdForSaveAndLaterOperations() async {
+        // Bug 15 corregido: el id local es la clave de Firebase, así que las operaciones
+        // posteriores apuntan al mismo nodo que el guardado.
+        let vm = await loadedViewModel([])
         let new = task("Nueva", 8, 9, id: "local-uuid")
-        _ = vm.addTask(new)
+        vm.addTask(new)
+        await vm.pendingSave?.value
+        await vm.setTaskDone(task: new)
+        await vm.removeTask(new)
         XCTAssertEqual(service.savedTasks.map(\.id), ["local-uuid"])
-        XCTAssertEqual(vm.getTaskItems().map(\.id), ["local-uuid"])
-        vm.setTaskDone(task: new)
-        vm.removeTask(index: 0)
-        XCTAssertEqual(service.markDoneCalls.map(\.task.id), ["local-uuid"])
-        XCTAssertEqual(service.deleteCalls.map(\.task.id), ["local-uuid"])
+        XCTAssertEqual(service.markDoneCalls.map(\.taskID), ["local-uuid"])
+        XCTAssertEqual(service.deletedIDs, ["local-uuid"])
+        XCTAssertTrue(vm.getTaskItems().isEmpty)
     }
 
-    func testAddTaskKnownBug15WithRealServiceDeletesLocalIdPath() throws {
-        // Bug 15 extremo a extremo: Firebase responde {"name": "-Nkey"} al POST, pero el
-        // DELETE posterior va a /taskItems/<uuid local>.json.
-        let auth = MockAuthService(currentUserID: nil) // init → .notAuthenticated síncrono, sin red
+    func testAddThenDeleteWithRealServiceHitsTheSameNode() async throws {
+        // Bug 15 extremo a extremo: PUT y DELETE van a /taskItems/<id local>.json.
+        let auth = MockAuthService(currentUserID: "uid-123")
         let vm = TaskViewModel(taskService: FirebaseTaskService(auth: auth, session: StubURLProtocol.makeSession()))
-        XCTAssertFalse(vm.isLoading)
-        auth.currentUserID = "uid-123"
+        StubURLProtocol.handler = { _ in .json("null") }
 
-        let posted = XCTestExpectation(description: "POST")
-        let deleted = XCTestExpectation(description: "DELETE")
-        StubURLProtocol.handler = { request in
-            request.httpMethod == "POST" ? .json(#"{"name":"-Nkey"}"#) : .json("null")
-        }
-        StubURLProtocol.onRequest = { $0.method == "POST" ? posted.fulfill() : deleted.fulfill() }
-
-        _ = vm.addTask(task("Nueva", 8, 9, id: "local-uuid"))
-        wait(for: [posted], timeout: 2)
+        let new = task("Nueva", 8, 9, id: "local-uuid")
+        XCTAssertEqual(vm.addTask(new), .added)
+        await vm.pendingSave?.value
         XCTAssertEqual(vm.getTaskItems().map(\.id), ["local-uuid"])
 
-        let removed = expectation(for: NSPredicate { _, _ in vm.getTotalTasks() == 0 }, evaluatedWith: nil)
-        vm.removeTask(index: 0)
-        wait(for: [deleted, removed], timeout: 3)
-        let delete = try XCTUnwrap(StubURLProtocol.recordedRequests.last)
-        XCTAssertEqual(delete.method, "DELETE")
-        XCTAssertEqual(delete.url.path, "/users/uid-123/taskItems/local-uuid.json")
+        await vm.removeTask(new)
+        XCTAssertEqual(vm.getTotalTasks(), 0)
+        XCTAssertNil(vm.error)
+        let requests = StubURLProtocol.recordedRequests
+        XCTAssertEqual(requests.map(\.method), ["PUT", "DELETE"])
+        XCTAssertEqual(requests.map(\.url.path), ["/users/uid-123/taskItems/local-uuid.json",
+                                                  "/users/uid-123/taskItems/local-uuid.json"])
     }
 
     // MARK: - setTaskDone / finishTask
 
-    func testSetTaskDoneMutatesOnlyOnSuccess() {
+    func testSetTaskDoneMarksOnSuccessWithInjectedDate() async {
         let t = task("A", 8, 9)
-        let vm = loadedViewModel([t])
-        vm.setTaskDone(task: t)
-        XCTAssertEqual(service.markDoneCalls.map(\.task), [t])
-        XCTAssertFalse(vm.getTaskItems()[0].taskTodayDone, "Sin éxito no cambia")
-        service.markDoneCalls[0].onSuccess()
+        let vm = await loadedViewModel([t])
+        await vm.setTaskDone(task: t)
+        XCTAssertEqual(service.markDoneCalls.map(\.taskID), [t.id])
+        XCTAssertEqual(service.markDoneCalls.first?.date, now)
         XCTAssertTrue(vm.getTaskItems()[0].taskTodayDone)
+        XCTAssertNil(vm.error)
     }
 
-    func testFinishTaskMutatesOnlyOnSuccessAndForwardsFlag() {
+    func testSetTaskDoneFailureDoesNotMarkAndSetsError() async {
+        let t = task("A", 8, 9)
+        let vm = await loadedViewModel([t])
+        service.markDoneError = TaskServiceError.http(statusCode: 500)
+        await vm.setTaskDone(task: t)
+        XCTAssertFalse(vm.getTaskItems()[0].taskTodayDone)
+        XCTAssertEqual(vm.error?.message, "No se pudo marcar la tarea como hecha.")
+    }
+
+    func testFinishTaskMarksOnSuccessAndForwardsFlagAndProgress() async {
         let t = task("A", 8, 9), u = task("B", 10, 11)
-        let vm = loadedViewModel([t, u])
-        vm.finishTask(task: t, isSuccess: true)
-        vm.finishTask(task: u, isSuccess: false)
-        XCTAssertEqual(service.finishCalls.map(\.isSuccess), [true, false])
-        XCTAssertEqual(vm.getTaskItems().map(\.taskTodayDone), [false, false])
-        service.finishCalls[1].onSuccess()
+        let vm = await loadedViewModel([t, u])
+        await vm.finishTask(task: u, isSuccess: false)
+        XCTAssertEqual(service.finishCalls.map(\.taskID), [u.id])
+        XCTAssertEqual(service.finishCalls.map(\.isSuccess), [false])
         // También con isSuccess == false se marca como hecha hoy.
         XCTAssertEqual(vm.getTaskItems().map(\.taskTodayDone), [false, true])
+        await vm.finishTask(task: t, isSuccess: true)
+        XCTAssertEqual(service.finishCalls.map(\.isSuccess), [false, true])
+        XCTAssertEqual(vm.getTaskItems().map(\.taskTodayDone), [true, true])
+        for call in service.finishCalls {
+            XCTAssertGreaterThanOrEqual(call.progress, 0)
+            XCTAssertLessThanOrEqual(call.progress, 1)
+        }
     }
 
-    func testSetTaskDoneKnownBug4MutatesOnCallbackThread() {
-        // REFACTOR_PLAN Bug 4: la mutación de @Published ocurre en el hilo del callback (no se despacha a main).
+    func testFinishTaskFailureDoesNotMarkAndSetsError() async {
         let t = task("A", 8, 9)
-        let vm = loadedViewModel([t])
-        vm.setTaskDone(task: t)
-        let done = expectation(description: "callback")
-        DispatchQueue.global().async {
-            self.service.markDoneCalls[0].onSuccess()
-            XCTAssertTrue(vm.getTaskItems()[0].taskTodayDone, "Ya mutado antes de volver a main")
-            done.fulfill()
-        }
-        wait(for: [done], timeout: 2)
+        let vm = await loadedViewModel([t])
+        service.finishError = URLError(.timedOut)
+        await vm.finishTask(task: t, isSuccess: true)
+        XCTAssertFalse(vm.getTaskItems()[0].taskTodayDone)
+        XCTAssertEqual(vm.error?.message, "No se pudo registrar el resultado de la tarea.")
+    }
+
+    func testSetTaskDoneFindsTaskByIdEvenIfCopyDiffers() async {
+        let t = task("A", 8, 9)
+        let vm = await loadedViewModel([t])
+        var copy = t
+        copy.taskTodayDone = true
+        await vm.setTaskDone(task: copy)
+        XCTAssertTrue(vm.getTaskItems()[0].taskTodayDone)
     }
 
     // MARK: - removeTask
 
-    func testRemoveTaskDeletesAndRemovesOnMainAfterSuccess() {
-        let a = task("A", 8, 9), b = task("B", 10, 11)
-        let vm = loadedViewModel([a, b])
-        vm.removeTask(index: 0)
-        XCTAssertEqual(service.deleteCalls.map(\.task), [a])
-        XCTAssertEqual(vm.getTaskItems(), [a, b], "Sin éxito no se borra")
+    func testRemoveWaitsForThatTasksOwnPendingSave() async {
+        // Dos altas seguidas y borrado de la PRIMERA: aunque el guardado de la segunda ya
+        // terminó, el DELETE de la primera debe esperar a su propio PUT.
+        let vm = await loadedViewModel([])
+        service.suspendSaves = true
+        let first = task("Primera", 8, 9)
+        let second = task("Segunda", 10, 11)
+        XCTAssertEqual(vm.addTask(first), .added)
+        XCTAssertEqual(vm.addTask(second), .added)
+        await TestHelpers.waitUntil("dos saves en curso") { self.service.pendingSaveCount == 2 }
+        service.resumeLatestSave()
+        await vm.pendingSave?.value
 
-        let removed = expectation(description: "borrada")
-        DispatchQueue.global().async {
-            self.service.deleteCalls[0].onSuccess()
-            // removeTask encola el borrado en main antes que este bloque.
-            DispatchQueue.main.async {
-                XCTAssertEqual(vm.getTaskItems(), [b])
-                removed.fulfill()
-            }
+        let removal = Task { await vm.removeTask(first) }
+        for _ in 0..<50 { await Task.yield() }
+        XCTAssertTrue(service.deletedIDs.isEmpty, "no hay DELETE mientras el PUT de esa tarea sigue en curso")
+
+        service.resumeSaves()
+        await removal.value
+        XCTAssertEqual(service.deletedIDs, [first.id])
+        XCTAssertEqual(vm.getTaskItems().map(\.name), ["Segunda"])
+    }
+
+    func testRemoveTaskDeletesByIdOnlyAfterSuccess() async {
+        let a = task("A", 8, 9), b = task("B", 10, 11)
+        let vm = await loadedViewModel([a, b])
+        service.suspendDeletes = true
+        let remove = Task { await vm.removeTask(a) }
+        await TestHelpers.waitUntil("delete en curso") { self.service.pendingDeleteCount == 1 }
+        XCTAssertEqual(service.deletedIDs, [a.id])
+        XCTAssertEqual(vm.getTaskItems(), [a, b], "Sin éxito no se borra")
+        service.resumeDeletes()
+        await remove.value
+        XCTAssertEqual(vm.getTaskItems(), [b])
+        XCTAssertNil(vm.error)
+    }
+
+    func testRemoveTaskFailureKeepsItemAndSetsError() async {
+        let a = task("A", 8, 9)
+        let vm = await loadedViewModel([a])
+        service.deleteError = TaskServiceError.http(statusCode: 404)
+        await vm.removeTask(a)
+        XCTAssertEqual(vm.getTaskItems(), [a])
+        XCTAssertEqual(vm.error?.message, "No se pudo eliminar la tarea.")
+    }
+
+    func testConcurrentRemovesAndInsertRemoveTheRightTasks() async {
+        // Bug 6 corregido: con dos borrados en vuelo y una inserción que desplaza índices,
+        // se eliminan exactamente las tareas pedidas (antes se usaba un índice obsoleto).
+        let a = task("A", 8, 9), b = task("B", 10, 11), c = task("C", 12, 13)
+        let vm = await loadedViewModel([a, b, c])
+        service.suspendDeletes = true
+        let removeB = Task { await vm.removeTask(b) }
+        let removeA = Task { await vm.removeTask(a) }
+        await TestHelpers.waitUntil("dos deletes en curso") { self.service.pendingDeleteCount == 2 }
+
+        let early = task("Temprana", 6, 7)
+        vm.addTask(early)
+        await vm.pendingSave?.value
+        XCTAssertEqual(vm.getTaskItems().map(\.name), ["Temprana", "A", "B", "C"])
+
+        service.resumeDeletes()
+        await removeB.value
+        await removeA.value
+        XCTAssertEqual(vm.getTaskItems().map(\.name), ["Temprana", "C"])
+        XCTAssertEqual(Set(service.deletedIDs), [a.id, b.id])
+    }
+
+    func testRemovingTheSameTaskTwiceIsHarmless() async {
+        let a = task("A", 8, 9), b = task("B", 10, 11)
+        let vm = await loadedViewModel([a, b])
+        await vm.removeTask(a)
+        await vm.removeTask(a)
+        XCTAssertEqual(vm.getTaskItems(), [b])
+    }
+
+    func testRemoveWaitsForPendingSave() async {
+        // Un DELETE no debe adelantarse al PUT de una tarea recién creada.
+        let vm = await loadedViewModel([])
+        service.suspendSaves = true
+        let new = task("Nueva", 8, 9)
+        vm.addTask(new)
+        await TestHelpers.waitUntil("save en curso") { self.service.pendingSaveCount == 1 }
+        let remove = Task { await vm.removeTask(new) }
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertTrue(service.deletedIDs.isEmpty)
+        service.resumeSaves()
+        await remove.value
+        XCTAssertEqual(service.deletedIDs, [new.id])
+        XCTAssertTrue(vm.getTaskItems().isEmpty)
+    }
+
+    // MARK: - Hilo principal (Bug 4)
+
+    func testPublishedChangesHappenOnMainThreadWithRealService() async throws {
+        // Bug 4 corregido: aunque URLSession responde en su cola, el estado se publica en main.
+        let auth = MockAuthService(currentUserID: "uid-123")
+        let vm = TaskViewModel(taskService: FirebaseTaskService(auth: auth, session: StubURLProtocol.makeSession()))
+        let nine = TestHelpers.timeOfDay(9, 0).timeIntervalSince1970
+        StubURLProtocol.handler = { request in
+            request.httpMethod == "GET"
+                ? .json(#"{"-Na":{"imageData":"AQID","name":"A","startDate":\#(nine),"endDate":\#(nine + 1800),"avgColorData":"BAU="}}"#)
+                : .json("null")
         }
-        wait(for: [removed], timeout: 2)
+        var offMain = 0
+        var changes = 0
+        let cancellable = vm.objectWillChange.sink { _ in
+            changes += 1
+            if !Thread.isMainThread { offMain += 1 }
+        }
+        await vm.loadTasks()
+        let loaded = try XCTUnwrap(vm.getTaskItems().first)
+        await vm.setTaskDone(task: loaded)
+        await vm.finishTask(task: loaded, isSuccess: true)
+        await vm.removeTask(loaded)
+        cancellable.cancel()
+        XCTAssertTrue(vm.getTaskItems().isEmpty)
+        XCTAssertGreaterThan(changes, 0)
+        XCTAssertEqual(offMain, 0)
     }
 }
