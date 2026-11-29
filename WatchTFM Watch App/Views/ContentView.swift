@@ -14,7 +14,9 @@ struct ContentView: View {
     var body: some View {
         Group {
             if loginViewModel.isLoggedIn {
-                if taskViewModel.isLoading {
+                // Las recargas con datos ya presentes (p. ej. sync desde el iPhone) no muestran spinner
+                // ni reinician el carrusel.
+                if taskViewModel.isLoading && taskViewModel.getTaskItems().isEmpty {
                     ProgressView()
                 } else {
                     TaskListView()

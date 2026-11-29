@@ -42,6 +42,7 @@ struct SettingsView: View {
                         .rotationEffect(.degrees(isIconRotated ? 180 : 0))
                         .animation(.easeInOut, value: isPasswordHidden)
                 }
+                .accessibilityLabel(isPasswordHidden ? "Mostrar contraseña" : "Ocultar contraseña")
                 if newPassword.count > 6 {
                     Button(action: {
                         isSaving = true
@@ -64,6 +65,7 @@ struct SettingsView: View {
 
                     }
                     .disabled(isSaving || changedPassword)
+                    .accessibilityLabel("Guardar contraseña")
                 }
                 
                 
@@ -83,9 +85,11 @@ struct SettingsView: View {
                 }
             }) {
                 ZStack {
+                    // 40x40 con el check; si no, todo el ancho disponible (`.infinity` no es un `width` válido).
                     RoundedRectangle(cornerRadius: showCheckmark ? 100 : 3)
                         .foregroundColor(showCheckmark ? Color.green : Color.gray)
-                        .frame(width: showCheckmark ? 40 : .infinity, height: 40)
+                        .frame(maxWidth: showCheckmark ? 40 : .infinity)
+                        .frame(height: 40)
                         if !showCheckmark {
                             Text("Cerrar sesión".uppercased())
                                 .foregroundColor(.white)

@@ -13,6 +13,7 @@ struct WatchTFMApp: App {
     
     init() {
         FirebaseApp.configure()
+        AppAppearance.configure()
         WatchConnectivityManager.shared.activate()
     }
     

@@ -201,14 +201,15 @@ struct LoginButtonView: View {
             } else {
                 Text(viewModel.isLoggedIn ? "Acceder".uppercased() : "Iniciar sesión".uppercased())
                     .font(.headline)
-                    .foregroundColor(isRegister ? .white : .black)
+                    .foregroundColor(isRegister ? .primary : .black)
                     .frame(maxWidth: .infinity)
                     .background(Color.clear)
             }
         }
         .disabled(pulsed)
         .buttonStyle(LoginButtonStyle())
-        .background(isRegister ? Color.secondary : Color.primary.opacity(colorScheme == .light ? 0.2 : 0.8))
+        // Botón inactivo: texto `.primary` sobre gris suave (antes blanco sobre `.secondary`, sin contraste).
+        .background(isRegister ? Color.secondary.opacity(0.2) : Color.primary.opacity(colorScheme == .light ? 0.2 : 0.8))
         .cornerRadius(5)
         .padding()
     }
@@ -271,12 +272,12 @@ struct SignUpButtonView: View {
                 Text("Registrarse".uppercased())
                     .font(.headline)
                     .background(Color.clear)
-                    .foregroundColor(isRegister ? .black : .white)
+                    .foregroundColor(isRegister ? .black : .primary)
                     .frame(maxWidth: .infinity)
             }
         }
         .buttonStyle(LoginButtonStyle())
-        .background(isRegister ? Color.primary.opacity(colorScheme == .light ? 0.2 : 0.8) : Color.secondary)
+        .background(isRegister ? Color.primary.opacity(colorScheme == .light ? 0.2 : 0.8) : Color.secondary.opacity(0.2))
         .cornerRadius(5)
         .padding()
         .disabled(pulsed)

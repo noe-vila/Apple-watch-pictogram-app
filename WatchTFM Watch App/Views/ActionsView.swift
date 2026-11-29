@@ -8,39 +8,45 @@
 import SwiftUI
 
 struct ActionsView: View {
-    @Binding var task: PictoTask
-    @Binding var shouldPresentActions: Bool
+    let task: PictoTask
+    @Binding var isPresented: Bool
     @EnvironmentObject var taskViewModel: TaskViewModel
-    
+
     var body: some View {
         VStack(spacing: 20) {
             HStack(spacing: 20) {
-                actionIcon("xmark.circle.fill", color: .red)
-                    .onTapGesture {
-                        finish(isSuccess: false)
-                        task.taskTodayDone = true
-                        shouldPresentActions = false
-                    }
+                Button {
+                    finish(isSuccess: false)
+                } label: {
+                    actionIcon("xmark.circle.fill", color: .red)
+                }
+                .accessibilityLabel("No conseguido")
 
-                actionIcon("checkmark.circle.fill", color: .green)
-                    .onTapGesture {
-                        finish(isSuccess: true)
-                        task.taskTodayDone = true
-                        shouldPresentActions = false
-                    }
-                
+                Button {
+                    finish(isSuccess: true)
+                } label: {
+                    actionIcon("checkmark.circle.fill", color: .green)
+                }
+                .accessibilityLabel("Conseguido")
             }
-            
-            HStack(spacing: 20) {
-                
-                actionIcon("questionmark.circle.fill", color: .purple)
 
-                actionIcon("arrow.uturn.down.circle.fill", color: .gray)
-                    .onTapGesture {
-                        shouldPresentActions = false
-                    }
+            HStack(spacing: 20) {
+                // Sin acción todavía (se implementa en el lote 6).
+                Button {
+                } label: {
+                    actionIcon("questionmark.circle.fill", color: .purple)
+                }
+                .accessibilityLabel("Ayuda")
+
+                Button {
+                    isPresented = false
+                } label: {
+                    actionIcon("arrow.uturn.down.circle.fill", color: .gray)
+                }
+                .accessibilityLabel("Volver")
             }
         }
+        .buttonStyle(.plain)
         .navigationTitle("Acciones".uppercased())
         .padding(.top)
     }
@@ -51,6 +57,7 @@ struct ActionsView: View {
             await taskViewModel.finishTask(task: task, isSuccess: isSuccess)
             await taskViewModel.setTaskDone(task: task)
         }
+        isPresented = false
     }
 
     private func actionIcon(_ systemName: String, color: Color) -> some View {

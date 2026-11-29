@@ -34,9 +34,6 @@ struct ContentView: View {
                             .onAppear {
                                 loginViewModel.profileLogout()
                             }
-                            .onDisappear {
-                                selectedTab = .home
-                            }
                     } else {
                         Spacer()
                     }
@@ -67,6 +64,8 @@ struct ContentView: View {
                     .navigationBarHidden(false)
             }
         }
+        // Sin columna lateral vacía en iPad.
+        .navigationViewStyle(.stack)
         .task(id: loginViewModel.isLoggedIn) {
             if loginViewModel.isLoggedIn {
                 await taskViewModel.loadTasks()

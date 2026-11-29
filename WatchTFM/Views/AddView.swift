@@ -244,13 +244,15 @@ extension UIImage {
             let bytesPerRow = bytesPerPixel * width
             let bitsPerComponent = 8
             let bitmapInfo: UInt32 = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
-            let bitmapContext = CGContext(data: nil,
-                                          width: width,
-                                          height: height,
-                                          bitsPerComponent: bitsPerComponent,
-                                          bytesPerRow: bytesPerRow,
-                                          space: CGColorSpaceCreateDeviceRGB(),
-                                          bitmapInfo: bitmapInfo)!
+            guard let bitmapContext = CGContext(data: nil,
+                                                width: width,
+                                                height: height,
+                                                bitsPerComponent: bitsPerComponent,
+                                                bytesPerRow: bytesPerRow,
+                                                space: CGColorSpaceCreateDeviceRGB(),
+                                                bitmapInfo: bitmapInfo) else {
+                return nil
+            }
             
             // Draw the image in the bitmap context
             let imageRect = CGRect(x: 0, y: 0, width: width, height: height)
@@ -280,6 +282,11 @@ extension UIImage {
                     totalBlue += Int(data[offset + 2])
                     count += 1
                 }
+            }
+            
+            // Imagen totalmente transparente: no hay color dominante (evita dividir entre 0 → NaN).
+            guard count > 0 else {
+                return nil
             }
             
             // Calculate average color components
