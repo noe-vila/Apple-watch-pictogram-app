@@ -25,6 +25,9 @@ final class TaskViewModel: ObservableObject {
 
     @Published private(set) var taskItems: [PictoTask] = []
     @Published private(set) var isLoading = false
+    /// `true` cuando `taskItems` refleja una carga correcta de esta sesión (aunque esté vacía).
+    /// Una carga fallida no lo activa: una lista vacía por error no es "no hay tareas".
+    @Published private(set) var hasLoadedTasks = false
     @Published var error: TaskError?
     /// Tareas con `completeTask` en curso: evita registrar dos veces el mismo resultado.
     @Published private(set) var completingTaskIDs: Set<String> = []
@@ -98,9 +101,11 @@ final class TaskViewModel: ObservableObject {
             }
             confirmedTasks = Dictionary(tasks.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
             taskItems = mergingPendingTasks(into: tasks)
+            hasLoadedTasks = true
         } catch TaskServiceError.notAuthenticated {
             guard generation == loadGeneration else { return }
             taskItems = []
+            hasLoadedTasks = false
             confirmedTasks = [:]
         } catch {
             guard !Task.isCancelled, generation == loadGeneration else { return }
@@ -113,6 +118,7 @@ final class TaskViewModel: ObservableObject {
         loadGeneration += 1  // invalida cualquier carga en curso
         sessionEpoch += 1    // y cualquier guardado, borrado o registro en curso
         isLoading = false
+        hasLoadedTasks = false
         taskItems = []
         pendingTasks = [:]
         pendingSaves = [:]
@@ -413,23 +419,41 @@ final class TaskViewModel: ObservableObject {
 
     /// Tarea cuyo intervalo `[inicio, fin)` (en hora del día) contiene la hora actual.
     func getCurrentTask() -> PictoTask? {
-        let current = now().timeOfDay()
+        getCurrentTask(at: now())
+    }
+
+    /// Como `getCurrentTask()` en una fecha concreta (p. ej. la de una entrada de `TimelineView`).
+    func getCurrentTask(at date: Date) -> PictoTask? {
+        let current = date.timeOfDay()
         return taskItems.first { $0.startDate.timeOfDay() <= current && current < $0.endDate.timeOfDay() }
     }
 
     /// Primera tarea (en el orden de la lista) que empieza después de la hora actual.
     func getNextTask() -> PictoTask? {
-        let current = now().timeOfDay()
+        getNextTask(at: now())
+    }
+
+    func getNextTask(at date: Date) -> PictoTask? {
+        let current = date.timeOfDay()
         return taskItems.first { $0.startDate.timeOfDay() > current }
     }
 
     func getCurrentTaskIndex() -> Int? {
-        guard let task = getCurrentTask() else { return nil }
+        getCurrentTaskIndex(at: now())
+    }
+
+    /// Con la misma fecha que se usó para decidir (p. ej. la de un tic de `TimelineView`).
+    func getCurrentTaskIndex(at date: Date) -> Int? {
+        guard let task = getCurrentTask(at: date) else { return nil }
         return getTaskIndex(task: task)
     }
 
     func getNextTaskIndex() -> Int? {
-        guard let task = getNextTask() else { return nil }
+        getNextTaskIndex(at: now())
+    }
+
+    func getNextTaskIndex(at date: Date) -> Int? {
+        guard let task = getNextTask(at: date) else { return nil }
         return getTaskIndex(task: task)
     }
 
