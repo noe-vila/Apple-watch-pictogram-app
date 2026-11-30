@@ -14,8 +14,9 @@ struct TaskListView: View {
     @Environment(\.isLuminanceReduced) private var isLuminanceReduced
     @State private var currentIndex: Int = 0
     @State private var initialIndex: Int = 0
-    /// Última tarea actual observada: la háptica solo suena cuando cambia, nunca al aparecer.
-    @State private var observedTaskID: String?
+    /// Última tarea actual observada (y cuándo). Solo un tic de la línea de tiempo puede vibrar;
+    /// los demás eventos la actualizan en silencio.
+    @State private var observation: TaskObservation?
 
     var body: some View {
         let tasks = taskViewModel.getTaskItems()
@@ -42,46 +43,65 @@ struct TaskListView: View {
                 .animation(.default, value: currentIndex)
             }
         }
-        // Cada minuto (en la entrada exacta de la línea de tiempo) se mira si ha empezado otra tarea.
+        // Cada minuto (en la entrada exacta de la línea de tiempo) se mira si ha cambiado la tarea
+        // actual, con la fecha de esa entrada como único reloj.
         .background(
             TimelineView(.everyMinute) { context in
                 Color.clear
-                    .onChange(of: taskViewModel.getCurrentTask(at: context.date)?.id) { _ in
-                        currentTaskChanged(at: context.date)
+                    .onChange(of: context.date) { date in
+                        timelineTick(at: date)
                     }
             }
             .accessibilityHidden(true)
         )
+        // Al aparecer, al cambiar la lista (p. ej. una tarea ya empezada añadida desde el iPhone)
+        // o al volver a mirar la pantalla: se recoloca sin vibrar.
         .onAppear {
-            observedTaskID = taskViewModel.getCurrentTask()?.id
-            recalculateIndex()
+            observeSilently()
         }
-        .onChange(of: tasks.map(\.id)) { _ in
-            recalculateIndex()
+        .onChange(of: scheduleKey(tasks)) { _ in
+            observeSilently()
         }
         .onChange(of: scenePhase) { phase in
-            if phase == .active {
-                recalculateIndex()
-            }
+            if phase == .active { observeSilently() }
         }
+        .onChange(of: isLuminanceReduced) { reduced in
+            if !reduced { observeSilently() }
+        }
+    }
+
+    /// Ids y horarios: una tarea editada de hora cuenta como cambio de lista, no como inicio.
+    private func scheduleKey(_ tasks: [PictoTask]) -> [String] {
+        tasks.map { "\($0.id)|\($0.startDate.timeIntervalSince1970)|\($0.endDate.timeIntervalSince1970)" }
     }
 
     /// Con la app abierta y la pantalla activa, el inicio de una tarea vibra y lleva el carrusel a
-    /// ella. En reposo (pantalla atenuada) el sistema puede adelantar entradas de la línea de
-    /// tiempo, así que solo se anota; al volver a primer plano ya se recoloca el carrusel.
-    private func currentTaskChanged(at date: Date) {
+    /// ella; si la tarea actual cambia de otro modo (acaba en un hueco), solo se recoloca. En
+    /// reposo (pantalla atenuada) el sistema puede adelantar entradas, así que solo se anota.
+    private func timelineTick(at date: Date) {
         let current = taskViewModel.getCurrentTask(at: date)
-        let previousID = observedTaskID
-        observedTaskID = current?.id
-        guard scenePhase == .active, !isLuminanceReduced,
-              TaskTransition.didStartNewTask(previousID: previousID, current: current, at: date) else { return }
-        WKInterfaceDevice.current().play(.notification)
-        recalculateIndex()
+        let decision = TickDecision.decide(previous: observation, current: current, at: date,
+                                           isInteractive: scenePhase == .active && !isLuminanceReduced)
+        observation = TaskObservation(taskID: current?.id, date: date)
+        switch decision {
+        case .nothing:
+            break
+        case .reposition:
+            recalculateIndex(at: date)
+        case .repositionAndVibrate:
+            WKInterfaceDevice.current().play(.notification)
+            recalculateIndex(at: date)
+        }
     }
 
-    private func recalculateIndex() {
-        let index = TaskListIndex.initial(current: taskViewModel.getCurrentTaskIndex(),
-                                          next: taskViewModel.getNextTaskIndex(),
+    private func observeSilently(at date: Date = Date()) {
+        observation = TaskObservation(taskID: taskViewModel.getCurrentTask(at: date)?.id, date: date)
+        recalculateIndex(at: date)
+    }
+
+    private func recalculateIndex(at date: Date) {
+        let index = TaskListIndex.initial(current: taskViewModel.getCurrentTaskIndex(at: date),
+                                          next: taskViewModel.getNextTaskIndex(at: date),
                                           count: taskViewModel.getTaskItems().count)
         initialIndex = index.initial
         currentIndex = index.current

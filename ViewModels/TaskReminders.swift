@@ -13,11 +13,15 @@ import UserNotifications
 /// Aislado en `MainActor`, como `TaskReminderScheduler`, su único cliente.
 @MainActor
 protocol NotificationScheduling {
+    /// Estado actual del permiso; se consulta en cada `sync` (puede cambiar en Ajustes).
+    func authorizationStatus() async -> UNAuthorizationStatus
     func requestAuthorization() async -> Bool
     func pendingRequestIdentifiers() async -> [String]
+    func deliveredRequestIdentifiers() async -> [String]
     /// Con un identificador ya pendiente, el sistema sustituye la petición anterior.
     func add(_ request: UNNotificationRequest) async throws
     func removePendingRequests(withIdentifiers ids: [String])
+    func removeDelivered(withIdentifiers ids: [String])
 }
 
 final class SystemNotificationScheduler: NotificationScheduling {
@@ -28,6 +32,10 @@ final class SystemNotificationScheduler: NotificationScheduling {
         self.center = center
     }
 
+    func authorizationStatus() async -> UNAuthorizationStatus {
+        await center.notificationSettings().authorizationStatus
+    }
+
     func requestAuthorization() async -> Bool {
         (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
     }
@@ -36,12 +44,20 @@ final class SystemNotificationScheduler: NotificationScheduling {
         await center.pendingNotificationRequests().map(\.identifier)
     }
 
+    func deliveredRequestIdentifiers() async -> [String] {
+        await center.deliveredNotifications().map(\.request.identifier)
+    }
+
     func add(_ request: UNNotificationRequest) async throws {
         try await center.add(request)
     }
 
     func removePendingRequests(withIdentifiers ids: [String]) {
         center.removePendingNotificationRequests(withIdentifiers: ids)
+    }
+
+    func removeDelivered(withIdentifiers ids: [String]) {
+        center.removeDeliveredNotifications(withIdentifiers: ids)
     }
 }
 
@@ -63,8 +79,10 @@ enum ReminderPlan {
     }
 
     /// Un aviso diario (repetido) por tarea a su hora de inicio, ordenados por hora del día
-    /// (empate: orden de la lista) y limitados a `maxRequests`. Un id repetido cuenta una vez.
-    static func requests(for tasks: [PictoTask], calendar: Calendar = .current) -> [UNNotificationRequest] {
+    /// (empate: orden de la lista) y limitados a `limit` (por defecto `maxRequests`; menos si otras
+    /// partes de la app ya ocupan parte del cupo). Un id repetido cuenta una vez.
+    static func requests(for tasks: [PictoTask], limit: Int = maxRequests,
+                         calendar: Calendar = .current) -> [UNNotificationRequest] {
         var seen = Set<String>()
         let unique = tasks.filter { seen.insert($0.id).inserted }
         let sorted = unique.enumerated().sorted { lhs, rhs in
@@ -72,7 +90,14 @@ enum ReminderPlan {
             let r = rhs.element.startDate.timeOfDay(calendar: calendar)
             return l != r ? l < r : lhs.offset < rhs.offset
         }
-        return sorted.prefix(maxRequests).map { request(for: $0.element, calendar: calendar) }
+        return sorted.prefix(max(0, limit)).map { request(for: $0.element, calendar: calendar) }
+    }
+
+    /// Cómo se presenta un aviso que llega con la app en primer plano. Activa, el reloj ya vibra
+    /// y salta a la tarea (`TickDecision`): solo se deja en el centro de notificaciones, sin
+    /// banner ni sonido, para no avisar dos veces. Sin estar activa, se presenta como siempre.
+    static func foregroundPresentation(appIsActive: Bool) -> UNNotificationPresentationOptions {
+        appIsActive ? [.list] : [.banner, .list, .sound]
     }
 
     static func body(for task: PictoTask) -> String {
@@ -94,58 +119,81 @@ enum ReminderPlan {
     }
 }
 
-/// Mantiene los avisos pendientes al día con la lista de tareas. Las operaciones se ejecutan
-/// en orden de llamada (una no empieza hasta que acaba la anterior), así que un `clearAll`
-/// del logout nunca queda por delante de un `sync` previo que aún está añadiendo avisos.
+/// Mantiene los avisos pendientes al día con la lista de tareas. Las operaciones se encolan en
+/// el momento de la llamada (síncrono, en `MainActor`) y se ejecutan en ese orden, una tras
+/// otra: el orden de ejecución es el de los eventos que las piden, así que un `clearAll` del
+/// logout nunca queda por delante de un `sync` pedido antes.
 @MainActor
 final class TaskReminderScheduler: ObservableObject {
     private let center: NotificationScheduling
-    /// Solo se recuerda el permiso concedido: si se deniega, el siguiente `sync` vuelve a
-    /// consultarlo (sin diálogo), por si se ha activado después en Ajustes.
-    private var isAuthorized = false
     private var lastOperation: Task<Void, Never>?
 
     init(center: NotificationScheduling = SystemNotificationScheduler()) {
         self.center = center
     }
 
-    /// Deja programado exactamente un aviso por tarea (hasta `ReminderPlan.maxRequests`).
+    /// Encola dejar programado exactamente un aviso por tarea (dentro del cupo del sistema).
+    /// Devuelve la operación encolada, por si se quiere esperar.
+    @discardableResult
+    func requestSync(with tasks: [PictoTask]) -> Task<Void, Never> {
+        enqueue { [self] in await self.performSync(tasks) }
+    }
+
+    /// Encola retirar todos los avisos propios, pendientes y ya entregados (logout).
+    @discardableResult
+    func requestClearAll() -> Task<Void, Never> {
+        enqueue { [self] in await self.performClearAll() }
+    }
+
     func sync(with tasks: [PictoTask]) async {
-        await enqueue { [self] in await self.performSync(tasks) }
+        await requestSync(with: tasks).value
     }
 
-    /// Retira todos los avisos propios (logout).
     func clearAll() async {
-        await enqueue { [self] in await self.performClearAll() }
+        await requestClearAll().value
     }
 
-    private func enqueue(_ operation: @escaping @MainActor () async -> Void) async {
+    private func enqueue(_ operation: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
         let previous = lastOperation
         let current = Task { @MainActor in
             await previous?.value
             await operation()
         }
         lastOperation = current
-        await current.value
+        return current
     }
 
     private func performSync(_ tasks: [PictoTask]) async {
-        if !isAuthorized {
-            isAuthorized = await center.requestAuthorization()
+        // Sin tareas no hace falta permiso: solo se retiran los propios, sin pedir nada.
+        guard !tasks.isEmpty else {
+            await removeOurPending()
+            return
         }
-        guard isAuthorized else { return }
+        // El permiso se consulta cada vez: si se retira en Ajustes, se deja de programar.
+        switch await center.authorizationStatus() {
+        case .notDetermined:
+            guard await center.requestAuthorization() else {
+                await removeOurPending()
+                return
+            }
+        case .denied:
+            await removeOurPending()
+            return
+        default:
+            break  // authorized, provisional (y ephemeral en iOS)
+        }
 
-        let desired = ReminderPlan.requests(for: tasks)
+        let pending = await center.pendingRequestIdentifiers()
+        let foreignCount = pending.filter { !ReminderPlan.isReminderIdentifier($0) }.count
+        let desired = ReminderPlan.requests(for: tasks, limit: max(0, ReminderPlan.maxRequests - foreignCount))
         let desiredIDs = Set(desired.map(\.identifier))
-        let stale = await center.pendingRequestIdentifiers().filter {
-            ReminderPlan.isReminderIdentifier($0) && !desiredIDs.contains($0)
-        }
+        let stale = pending.filter { ReminderPlan.isReminderIdentifier($0) && !desiredIDs.contains($0) }
         if !stale.isEmpty {
             center.removePendingRequests(withIdentifiers: stale)
         }
         // Los deseados se vuelven a añadir sin retirarlos antes: `add` con el mismo
         // identificador sustituye la petición (nombre u hora cambiados), sin un hueco en
-        // el que el aviso no exista.
+        // el que el aviso no exista. Un fallo no impide añadir los demás.
         for request in desired {
             do {
                 try await center.add(request)
@@ -155,10 +203,18 @@ final class TaskReminderScheduler: ObservableObject {
         }
     }
 
-    private func performClearAll() async {
+    private func removeOurPending() async {
         let ours = await center.pendingRequestIdentifiers().filter(ReminderPlan.isReminderIdentifier)
         if !ours.isEmpty {
             center.removePendingRequests(withIdentifiers: ours)
+        }
+    }
+
+    private func performClearAll() async {
+        await removeOurPending()
+        let delivered = await center.deliveredRequestIdentifiers().filter(ReminderPlan.isReminderIdentifier)
+        if !delivered.isEmpty {
+            center.removeDelivered(withIdentifiers: delivered)
         }
     }
 }
@@ -178,5 +234,45 @@ enum TaskTransition {
         let elapsed = date.timeOfDay(calendar: calendar)
             .timeIntervalSince(current.startDate.timeOfDay(calendar: calendar))
         return elapsed >= 0 && elapsed < tolerance
+    }
+}
+
+/// Lo último observado de la tarea actual: cuál era y cuándo se miró.
+struct TaskObservation: Equatable {
+    let taskID: String?
+    let date: Date
+}
+
+/// Qué hace el carrusel del reloj en cada entrada (tic) de la línea de tiempo. Solo un tic
+/// (el paso del tiempo) puede vibrar; los cambios de lista, la aparición y la vuelta a primer
+/// plano se anotan en silencio fuera de aquí.
+enum TickDecision: Equatable {
+    case nothing
+    /// La tarea actual ha cambiado (también a ninguna, al acabar en un hueco): recolocar.
+    case reposition
+    /// Además acaba de empezar una tarea nueva, vista en directo: vibrar.
+    case repositionAndVibrate
+
+    /// Separación máxima entre la observación anterior y este tic para considerarlo seguido
+    /// (dos entradas de `.everyMinute` más margen). Si la anterior es más vieja (la app estaba en
+    /// segundo plano), el cambio no se ha visto en directo y no vibra.
+    static let maxObservationGap: TimeInterval = 120
+
+    /// - Parameter isInteractive: app activa y pantalla sin atenuar. Si no, no se hace nada (el
+    ///   sistema puede adelantar entradas en reposo); se recoloca al volver.
+    static func decide(previous: TaskObservation?, current: PictoTask?, at date: Date,
+                       isInteractive: Bool,
+                       tolerance: TimeInterval = TaskTransition.startTolerance,
+                       calendar: Calendar = .current) -> TickDecision {
+        guard isInteractive else { return .nothing }
+        guard let previous = previous else { return .reposition }
+        guard previous.taskID != current?.id else { return .nothing }
+        let gap = date.timeIntervalSince(previous.date)
+        let seenLive = gap >= 0 && gap <= maxObservationGap
+        if seenLive, TaskTransition.didStartNewTask(previousID: previous.taskID, current: current, at: date,
+                                                    tolerance: tolerance, calendar: calendar) {
+            return .repositionAndVibrate
+        }
+        return .reposition
     }
 }

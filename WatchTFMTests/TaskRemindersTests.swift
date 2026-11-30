@@ -62,6 +62,19 @@ final class ReminderPlanTests: XCTestCase {
         XCTAssertEqual(requests.last?.identifier, ReminderPlan.identifier(forTaskID: "63"))
     }
 
+    func testLimitParameterCapsTheRequests() {
+        let tasks = [task("A", 8, 0, to: 9, 0, id: "a"), task("B", 9, 0, to: 10, 0, id: "b"), task("C", 10, 0, to: 11, 0, id: "c")]
+        XCTAssertEqual(ReminderPlan.requests(for: tasks, limit: 2).map(\.content.title), ["A", "B"])
+        XCTAssertTrue(ReminderPlan.requests(for: tasks, limit: 0).isEmpty)
+        XCTAssertTrue(ReminderPlan.requests(for: tasks, limit: -3).isEmpty, "Un cupo negativo no programa nada")
+    }
+
+    func testForegroundPresentationOnlyListsWhenAppIsActive() {
+        // Activa: el reloj ya vibra y salta a la tarea; sin banner ni sonido.
+        XCTAssertEqual(ReminderPlan.foregroundPresentation(appIsActive: true), [.list])
+        XCTAssertEqual(ReminderPlan.foregroundPresentation(appIsActive: false), [.banner, .list, .sound])
+    }
+
     func testDuplicateIDsProduceOneRequest() {
         let tasks = [task("A", 8, 0, to: 9, 0, id: "x"), task("A bis", 10, 0, to: 11, 0, id: "x")]
         XCTAssertEqual(ReminderPlan.requests(for: tasks).map(\.content.title), ["A"])
@@ -96,12 +109,7 @@ final class TaskReminderSchedulerTests: XCTestCase {
         Set(ids.map(ReminderPlan.identifier(forTaskID:)))
     }
 
-    func testDeniedAuthorizationAddsNothing() async {
-        center.grantsAuthorization = false
-        await scheduler.sync(with: [task("A", 8, id: "a")])
-        XCTAssertTrue(center.addedRequests.isEmpty)
-        XCTAssertTrue(center.pending.isEmpty)
-    }
+    // MARK: Programación
 
     func testSyncAddsOneRequestPerTask() async {
         await scheduler.sync(with: [task("A", 8, id: "a"), task("B", 9, id: "b"), task("C", 10, id: "c")])
@@ -140,6 +148,124 @@ final class TaskReminderSchedulerTests: XCTestCase {
         XCTAssertFalse(center.removedIdentifiers.flatMap { $0 }.contains("otra.cosa"))
     }
 
+    /// Un `add` del medio del lote falla: los anteriores y los posteriores se añaden igual.
+    func testOneFailedAddInTheMiddleDoesNotStopTheOthers() async {
+        center.failingIdentifiers = [ReminderPlan.identifier(forTaskID: "b")]
+        await scheduler.sync(with: [task("A", 8, id: "a"), task("B", 9, id: "b"), task("C", 10, id: "c")])
+        XCTAssertEqual(center.pendingIdentifiers, ours("a", "c"))
+        XCTAssertEqual(center.addedRequests.map(\.identifier),
+                       [ReminderPlan.identifier(forTaskID: "a"), ReminderPlan.identifier(forTaskID: "c")])
+
+        center.failingIdentifiers = []
+        await scheduler.sync(with: [task("A", 8, id: "a"), task("B", 9, id: "b"), task("C", 10, id: "c")])
+        XCTAssertEqual(center.pendingIdentifiers, ours("a", "b", "c"), "El siguiente sync lo recupera")
+    }
+
+    // MARK: Cupo
+
+    func testForeignPendingRequestsReduceOurCap() async {
+        for i in 0..<60 { center.addForeignRequest(identifier: "ajena.\(i)") }
+        let tasks = (0..<10).map { task("T\($0)", 6 + $0, id: "\($0)") }
+        await scheduler.sync(with: tasks)
+        XCTAssertEqual(center.pending.count, ReminderPlan.maxRequests)
+        XCTAssertEqual(center.pendingIdentifiers.filter(ReminderPlan.isReminderIdentifier), ours("0", "1", "2", "3"),
+                       "Se quedan las más tempranas")
+    }
+
+    func testOursBeyondTheCapAreRemoved() async {
+        let tasks = (0..<10).map { task("T\($0)", 6 + $0, id: "\($0)") }
+        await scheduler.sync(with: tasks)
+        XCTAssertEqual(center.pending.count, 10)
+        // Otra parte de la app ocupa casi todo el cupo: sobran las tareas más tardías.
+        for i in 0..<62 { center.addForeignRequest(identifier: "ajena.\(i)") }
+        await scheduler.sync(with: tasks)
+        XCTAssertEqual(center.pendingIdentifiers.filter(ReminderPlan.isReminderIdentifier), ours("0", "1"))
+    }
+
+    func testCapIsZeroWhenForeignRequestsFillTheLimit() async {
+        for i in 0..<70 { center.addForeignRequest(identifier: "ajena.\(i)") }
+        await scheduler.sync(with: [task("A", 8, id: "a")])
+        XCTAssertTrue(center.addedRequests.isEmpty)
+    }
+
+    // MARK: Permiso
+
+    func testEmptyListNeverAsksForAuthorization() async {
+        center.status = .notDetermined
+        await scheduler.sync(with: [])
+        await scheduler.sync(with: [])
+        XCTAssertEqual(center.authorizationRequestCount, 0)
+        XCTAssertEqual(center.status, .notDetermined)
+    }
+
+    func testNotDeterminedAsksOnceAndSchedulesWhenGranted() async {
+        center.status = .notDetermined
+        await scheduler.sync(with: [task("A", 8, id: "a")])
+        XCTAssertEqual(center.authorizationRequestCount, 1)
+        XCTAssertEqual(center.pendingIdentifiers, ours("a"))
+        await scheduler.sync(with: [task("B", 9, id: "b")])
+        XCTAssertEqual(center.authorizationRequestCount, 1, "Ya decidido: no se vuelve a pedir")
+        XCTAssertEqual(center.pendingIdentifiers, ours("b"))
+    }
+
+    /// Mientras siga sin decidir (el diálogo se cerró sin responder), cada sync lo pide una vez.
+    func testStillNotDeterminedAsksOncePerSync() async {
+        center.status = .notDetermined
+        center.dismissesPrompt = true
+        await scheduler.sync(with: [task("A", 8, id: "a")])
+        XCTAssertEqual(center.authorizationRequestCount, 1)
+        await scheduler.sync(with: [task("A", 8, id: "a")])
+        XCTAssertEqual(center.authorizationRequestCount, 2)
+        XCTAssertTrue(center.addedRequests.isEmpty)
+    }
+
+    func testRejectedPromptAddsNothing() async {
+        center.status = .notDetermined
+        center.grantsAuthorization = false
+        await scheduler.sync(with: [task("A", 8, id: "a")])
+        XCTAssertEqual(center.authorizationRequestCount, 1)
+        XCTAssertTrue(center.addedRequests.isEmpty)
+        XCTAssertEqual(center.status, .denied)
+        await scheduler.sync(with: [task("A", 8, id: "a")])
+        XCTAssertEqual(center.authorizationRequestCount, 1, "Denegado: no se vuelve a pedir")
+    }
+
+    func testDeniedRemovesOursWithoutPrompting() async {
+        await scheduler.sync(with: [task("A", 8, id: "a")])
+        center.addForeignRequest(identifier: "ajena")
+        center.status = .denied
+        await scheduler.sync(with: [task("A", 8, id: "a")])
+        XCTAssertEqual(center.authorizationRequestCount, 0)
+        XCTAssertEqual(center.pendingIdentifiers, ["ajena"])
+    }
+
+    func testRevokedAfterAuthorizedStopsAdding() async {
+        await scheduler.sync(with: [task("A", 8, id: "a")])
+        XCTAssertEqual(center.addedRequests.count, 1)
+        center.status = .denied  // retirado en Ajustes
+        await scheduler.sync(with: [task("A", 8, id: "a"), task("B", 9, id: "b")])
+        XCTAssertEqual(center.addedRequests.count, 1, "Sin permiso no se añade nada más")
+        XCTAssertTrue(center.pending.isEmpty)
+    }
+
+    func testReenabledInSettingsSchedulesAgain() async {
+        center.status = .denied
+        await scheduler.sync(with: [task("A", 8, id: "a")])
+        XCTAssertTrue(center.pending.isEmpty)
+        center.status = .authorized
+        await scheduler.sync(with: [task("A", 8, id: "a")])
+        XCTAssertEqual(center.pendingIdentifiers, ours("a"))
+        XCTAssertEqual(center.authorizationRequestCount, 0)
+    }
+
+    func testProvisionalSchedules() async {
+        center.status = .provisional
+        await scheduler.sync(with: [task("A", 8, id: "a")])
+        XCTAssertEqual(center.pendingIdentifiers, ours("a"))
+    }
+
+    // MARK: clearAll
+
     func testClearAllRemovesOnlyOurs() async {
         center.addForeignRequest(identifier: "ajena")
         await scheduler.sync(with: [task("A", 8, id: "a"), task("B", 9, id: "b")])
@@ -147,48 +273,55 @@ final class TaskReminderSchedulerTests: XCTestCase {
         XCTAssertEqual(center.pendingIdentifiers, ["ajena"])
     }
 
+    func testClearAllRemovesOurDeliveredButNotForeign() async {
+        center.delivered = [ReminderPlan.identifier(forTaskID: "a"), ReminderPlan.identifier(forTaskID: "b"),
+                            "ajena.entregada"]
+        await scheduler.clearAll()
+        XCTAssertEqual(center.delivered, ["ajena.entregada"])
+        XCTAssertFalse(center.removedDeliveredIdentifiers.flatMap { $0 }.contains("ajena.entregada"))
+    }
+
     func testClearAllDoesNotAskForAuthorization() async {
+        center.status = .notDetermined
         await scheduler.clearAll()
         XCTAssertEqual(center.authorizationRequestCount, 0)
     }
 
-    func testAuthorizationIsRequestedOnceAcrossSyncs() async {
-        await scheduler.sync(with: [task("A", 8, id: "a")])
-        await scheduler.sync(with: [task("B", 9, id: "b")])
-        await scheduler.sync(with: [])
-        XCTAssertEqual(center.authorizationRequestCount, 1)
-    }
+    // MARK: Orden
 
-    func testDeniedAuthorizationIsCheckedAgainOnNextSync() async {
-        center.grantsAuthorization = false
-        await scheduler.sync(with: [task("A", 8, id: "a")])
-        center.grantsAuthorization = true  // activado después en Ajustes
-        await scheduler.sync(with: [task("A", 8, id: "a")])
-        XCTAssertEqual(center.authorizationRequestCount, 2)
-        XCTAssertEqual(center.pendingIdentifiers, ours("a"))
-    }
-
-    func testFailedAddDoesNotStopTheOthers() async {
-        center.addError = NSError(domain: "test", code: 1)
-        await scheduler.sync(with: [task("A", 8, id: "a"), task("B", 9, id: "b")])
-        XCTAssertTrue(center.pending.isEmpty)
-        center.addError = nil
-        await scheduler.sync(with: [task("A", 8, id: "a"), task("B", 9, id: "b")])
-        XCTAssertEqual(center.pendingIdentifiers, ours("a", "b"))
-    }
-
-    /// Logout mientras un `sync` espera el permiso: el `clearAll` posterior se ejecuta después
-    /// y no quedan avisos de la sesión cerrada.
-    func testClearAllRunsAfterAnEarlierSyncInFlight() async {
-        center.suspendAuthorization = true
-        let sync = Task { await scheduler.sync(with: [task("A", 8, id: "a")]) }
-        await TestHelpers.waitUntil("sync esperando el permiso") { center.pendingAuthorizationCount == 1 }
-        let clear = Task { await scheduler.clearAll() }
-        for _ in 0..<10 { await Task.yield() }
-        center.resumeAuthorization()
-        await sync.value
+    /// Lo que hace `ContentView`: un sync pedido justo antes del logout y el `clearAll` del logout,
+    /// pedidos seguidos sin esperar. Se ejecutan en ese orden: no queda ningún aviso.
+    func testSyncThenClearAllRequestedBackToBackEndsEmpty() async {
+        let sync = scheduler.requestSync(with: [task("A", 8, id: "a"), task("B", 9, id: "b")])
+        let clear = scheduler.requestClearAll()
         await clear.value
         XCTAssertTrue(center.pending.isEmpty)
+        await sync.value
+        XCTAssertEqual(center.log.last, "remove", "El clearAll fue lo último")
+    }
+
+    func testClearAllThenSyncRequestedBackToBackKeepsTheSync() async {
+        await scheduler.sync(with: [task("A", 8, id: "a")])
+        scheduler.requestClearAll()
+        let sync = scheduler.requestSync(with: [task("B", 9, id: "b")])
+        await sync.value
+        XCTAssertEqual(center.pendingIdentifiers, ours("b"))
+    }
+
+    /// El logout llega mientras un sync espera el diálogo de permiso: el `clearAll` no empieza
+    /// hasta que el sync acaba, y al final no queda nada.
+    func testClearAllWaitsForAnEarlierSyncInFlight() async {
+        center.status = .notDetermined
+        center.suspendAuthorization = true
+        let sync = scheduler.requestSync(with: [task("A", 8, id: "a")])
+        let clear = scheduler.requestClearAll()
+        await TestHelpers.waitUntil("sync esperando el permiso") { center.pendingAuthorizationCount == 1 }
+        XCTAssertTrue(center.log.isEmpty, "El clearAll no se ha adelantado")
+        center.resumeAuthorization()
+        await clear.value
+        XCTAssertEqual(center.log, ["add:" + ReminderPlan.identifier(forTaskID: "a"), "remove"])
+        XCTAssertTrue(center.pending.isEmpty)
+        await sync.value
     }
 }
 
@@ -225,6 +358,61 @@ final class TaskTransitionTests: XCTestCase {
     }
 }
 
+// MARK: - TickDecision
+
+/// Qué hace el carrusel del reloj en cada tic de la línea de tiempo.
+final class TickDecisionTests: XCTestCase {
+
+    private let breakfast = TestHelpers.makeTask("Desayuno", from: TestHelpers.timeOfDay(8, 0),
+                                                 to: TestHelpers.timeOfDay(8, 30), id: "b")
+
+    private func seen(_ id: String?, _ h: Int, _ m: Int, _ s: Int = 0) -> TaskObservation {
+        TaskObservation(taskID: id, date: TestHelpers.clock(h, m, s))
+    }
+
+    private func decide(_ previous: TaskObservation?, _ current: PictoTask?, at date: Date,
+                        interactive: Bool = true) -> TickDecision {
+        TickDecision.decide(previous: previous, current: current, at: date, isInteractive: interactive)
+    }
+
+    func testNewTaskStartingWhileWatchingVibrates() {
+        XCTAssertEqual(decide(seen(nil, 7, 59), breakfast, at: TestHelpers.clock(8, 0)), .repositionAndVibrate)
+        XCTAssertEqual(decide(seen("a", 7, 59), breakfast, at: TestHelpers.clock(8, 0)), .repositionAndVibrate)
+    }
+
+    func testSameTaskDoesNothing() {
+        XCTAssertEqual(decide(seen("b", 8, 0), breakfast, at: TestHelpers.clock(8, 1)), .nothing)
+        XCTAssertEqual(decide(seen(nil, 8, 30), nil, at: TestHelpers.clock(8, 31)), .nothing)
+    }
+
+    func testTaskEndingIntoAGapRepositionsWithoutVibrating() {
+        XCTAssertEqual(decide(seen("b", 8, 29), nil, at: TestHelpers.clock(8, 30)), .reposition)
+    }
+
+    /// Una tarea que empezó hace rato pasa a ser la actual (p. ej. se editó su hora): solo se recoloca.
+    func testTaskThatStartedLongAgoRepositionsWithoutVibrating() {
+        XCTAssertEqual(decide(seen(nil, 8, 19), breakfast, at: TestHelpers.clock(8, 20)), .reposition)
+    }
+
+    /// Al volver a la app 30 s después del inicio, la observación anterior es vieja (el cambio no
+    /// se vio en directo): aunque el tic llegue antes que la observación silenciosa, no vibra.
+    func testStaleObservationDoesNotVibrate() {
+        XCTAssertEqual(decide(seen(nil, 7, 40), breakfast, at: TestHelpers.clock(8, 0, 30)), .reposition)
+        XCTAssertEqual(decide(seen(nil, 7, 58), breakfast, at: TestHelpers.clock(8, 0)), .repositionAndVibrate,
+                       "Dos minutos justos aún cuentan como seguido")
+        XCTAssertEqual(decide(seen(nil, 7, 57, 59), breakfast, at: TestHelpers.clock(8, 0)), .reposition)
+    }
+
+    func testNotInteractiveDoesNothing() {
+        XCTAssertEqual(decide(seen(nil, 7, 59), breakfast, at: TestHelpers.clock(8, 0), interactive: false), .nothing)
+        XCTAssertEqual(decide(seen("b", 8, 29), nil, at: TestHelpers.clock(8, 30), interactive: false), .nothing)
+    }
+
+    func testNoPreviousObservationRepositionsSilently() {
+        XCTAssertEqual(decide(nil, breakfast, at: TestHelpers.clock(8, 0)), .reposition)
+    }
+}
+
 // MARK: - TaskViewModel: apoyo a los avisos
 
 @MainActor
@@ -255,6 +443,23 @@ final class TaskViewModelReminderSupportTests: XCTestCase {
         XCTAssertEqual(vm.getCurrentTask()?.id, a.id)
         XCTAssertEqual(vm.getCurrentTask(at: TestHelpers.clock(9, 0))?.id, b.id)
         XCTAssertNil(vm.getCurrentTask(at: TestHelpers.clock(10, 0)))
+    }
+
+    func testIndexesAtUseTheGivenDate() async {
+        let a = TestHelpers.makeTask("A", from: TestHelpers.timeOfDay(8, 0), to: TestHelpers.timeOfDay(9, 0))
+        let b = TestHelpers.makeTask("B", from: TestHelpers.timeOfDay(9, 0), to: TestHelpers.timeOfDay(10, 0))
+        let c = TestHelpers.makeTask("C", from: TestHelpers.timeOfDay(11, 0), to: TestHelpers.timeOfDay(12, 0))
+        service.fetchResult = .success([a, b, c])
+        let vm = makeViewModel()  // reloj inyectado: 08:15
+        await vm.loadTasks()
+        XCTAssertEqual(vm.getCurrentTaskIndex(), 0)
+        XCTAssertEqual(vm.getNextTaskIndex(), 1)
+        XCTAssertEqual(vm.getCurrentTaskIndex(at: TestHelpers.clock(9, 0)), 1)
+        XCTAssertEqual(vm.getNextTaskIndex(at: TestHelpers.clock(9, 0)), 2)
+        XCTAssertNil(vm.getCurrentTaskIndex(at: TestHelpers.clock(10, 30)), "Hueco entre tareas")
+        XCTAssertEqual(vm.getNextTaskIndex(at: TestHelpers.clock(10, 30)), 2)
+        XCTAssertNil(vm.getNextTaskIndex(at: TestHelpers.clock(11, 0)))
+        XCTAssertEqual(vm.getNextTask(at: TestHelpers.clock(7, 0))?.id, a.id)
     }
 
     func testHasLoadedTasksAfterSuccessfulLoadEvenIfEmpty() async {

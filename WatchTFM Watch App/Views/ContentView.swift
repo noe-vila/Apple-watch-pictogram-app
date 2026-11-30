@@ -32,16 +32,21 @@ struct ContentView: View {
                 await taskViewModel.loadTasks()
             } else {
                 taskViewModel.reset()
-                await reminderScheduler.clearAll()
+                // También al arrancar sin sesión (restos de una sesión anterior).
+                reminderScheduler.requestClearAll()
             }
+        }
+        // El logout se encola en el mismo evento (síncrono), detrás de cualquier `sync` pedido
+        // antes: no puede quedar por delante y dejar programados los avisos de la sesión cerrada.
+        .onChange(of: loginViewModel.isLoggedIn) { loggedIn in
+            if !loggedIn { reminderScheduler.requestClearAll() }
         }
         // Avisos de inicio: se reprograman cuando cambia algo que afecta a ellos (alta, baja,
         // nombre u horario), también tras la primera carga aunque venga vacía. Mientras no haya
         // una carga correcta (`nil`, p. ej. sin conexión) se conservan los avisos ya programados.
         .onChange(of: reminderKey) { key in
             guard key != nil, loginViewModel.isLoggedIn else { return }
-            let tasks = taskViewModel.getTaskItems()
-            Task { await reminderScheduler.sync(with: tasks) }
+            reminderScheduler.requestSync(with: taskViewModel.getTaskItems())
         }
         .alert(item: $taskViewModel.error) { error in
             Alert(title: Text("Error"),

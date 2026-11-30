@@ -315,17 +315,30 @@ final class TaskViewModel: ObservableObject {
 
     /// Primera tarea (en el orden de la lista) que empieza después de la hora actual.
     func getNextTask() -> PictoTask? {
-        let current = now().timeOfDay()
+        getNextTask(at: now())
+    }
+
+    func getNextTask(at date: Date) -> PictoTask? {
+        let current = date.timeOfDay()
         return taskItems.first { $0.startDate.timeOfDay() > current }
     }
 
     func getCurrentTaskIndex() -> Int? {
-        guard let task = getCurrentTask() else { return nil }
+        getCurrentTaskIndex(at: now())
+    }
+
+    /// Con la misma fecha que se usó para decidir (p. ej. la de un tic de `TimelineView`).
+    func getCurrentTaskIndex(at date: Date) -> Int? {
+        guard let task = getCurrentTask(at: date) else { return nil }
         return getTaskIndex(task: task)
     }
 
     func getNextTaskIndex() -> Int? {
-        guard let task = getNextTask() else { return nil }
+        getNextTaskIndex(at: now())
+    }
+
+    func getNextTaskIndex(at date: Date) -> Int? {
+        guard let task = getNextTask(at: date) else { return nil }
         return getTaskIndex(task: task)
     }
 
