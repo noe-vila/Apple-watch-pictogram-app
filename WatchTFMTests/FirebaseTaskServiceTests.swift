@@ -79,12 +79,13 @@ final class FirebaseTaskServiceTests: XCTestCase {
         await assertThrows(operation, "\(expected)", file: file, line: line) { ($0 as? TaskServiceError) == expected }
     }
 
-    /// Las cinco operaciones del servicio, para comprobar comportamientos comunes.
+    /// Las seis operaciones del servicio, para comprobar comportamientos comunes.
     private var allOperations: [(name: String, run: () async throws -> Void)] {
         let task = makeTask()
         return [
             ("fetch", { _ = try await self.service.fetchTasks() }),
             ("save", { try await self.service.save(task) }),
+            ("update", { try await self.service.update(task) }),
             ("complete", { try await self.service.complete(taskID: task.id, isSuccess: true, progress: 0.5, at: Date()) }),
             ("recordHelp", { try await self.service.recordHelp(taskID: task.id, at: Date()) }),
             ("delete", { try await self.service.delete(taskID: task.id) })
@@ -190,6 +191,54 @@ final class FirebaseTaskServiceTests: XCTestCase {
         let tasks = try await service.fetchTasks()
         XCTAssertEqual(tasks.map(\.id), ["local-uuid"])
         XCTAssertEqual(tasks.first?.name, "Desayuno")
+    }
+
+    // MARK: - update
+
+    func testUpdatePatchesOnlyEditableFieldsToTaskNode() async throws {
+        let stats = TaskStats(successCount: 3, failedCount: 1, helpCount: 2, progressSamples: [0.5])
+        let task = PictoTask(id: "task-1",
+                             imageData: Data([1, 2, 3]),
+                             name: "Desayuno editado",
+                             startDate: TestHelpers.timeOfDay(8, 30),
+                             endDate: TestHelpers.timeOfDay(9, 15),
+                             avgColorData: Data([4, 5]),
+                             taskTodayDone: true,
+                             stats: stats)
+        try await service.update(task)
+        let request = try existenceCheckThenPatch()
+
+        XCTAssertEqual(request.url.absoluteString, base + "/users/uid-123/taskItems/task-1.json?auth=token-abc")
+        XCTAssertEqual(request.method, "PATCH")
+        let body = try request.jsonBody()
+        XCTAssertEqual(Set(body.keys), ["imageData", "name", "startDate", "endDate", "avgColorData"])
+        XCTAssertEqual(body["imageData"] as? String, "AQID")
+        XCTAssertEqual(body["avgColorData"] as? String, "BAU=")
+        XCTAssertEqual(body["name"] as? String, "Desayuno editado")
+        XCTAssertEqual(body["startDate"] as? Double, task.startDate.timeIntervalSince1970)
+        XCTAssertEqual(body["endDate"] as? Double, task.endDate.timeIntervalSince1970)
+        XCTAssertNil(body["lastTimeTaskDone"])
+        XCTAssertNil(body["success"])
+        XCTAssertNil(body["failed"])
+        XCTAssertNil(body["help"])
+        XCTAssertNil(body["id"])
+    }
+
+    func testUpdateNon2xxThrows() async {
+        StubURLProtocol.handler = { _ in .json(#"{"error":"Permission denied"}"#, status: 403) }
+        await assertThrows(.http(statusCode: 403)) {
+            try await self.service.update(self.makeTask())
+        }
+        XCTAssertEqual(StubURLProtocol.recordedRequests.count, 1)
+    }
+
+    func testUpdateOnADeletedTaskThrowsTaskNotFoundAndSendsNoPatch() async {
+        StubURLProtocol.handler = Self.existingTaskHandler(name: nil)
+        await assertThrows(.taskNotFound) {
+            try await self.service.update(self.makeTask())
+        }
+        XCTAssertEqual(StubURLProtocol.recordedRequests.map(\.method), ["GET"])
+        XCTAssertEqual(StubURLProtocol.recordedRequests.first?.url.path, "/users/uid-123/taskItems/task-1/name.json")
     }
 
     // MARK: - complete
