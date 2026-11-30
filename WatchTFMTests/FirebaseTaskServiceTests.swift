@@ -206,7 +206,7 @@ final class FirebaseTaskServiceTests: XCTestCase {
                              taskTodayDone: true,
                              stats: stats)
         try await service.update(task)
-        let request = try singleRequest()
+        let request = try existenceCheckThenPatch()
 
         XCTAssertEqual(request.url.absoluteString, base + "/users/uid-123/taskItems/task-1.json?auth=token-abc")
         XCTAssertEqual(request.method, "PATCH")
@@ -230,6 +230,15 @@ final class FirebaseTaskServiceTests: XCTestCase {
             try await self.service.update(self.makeTask())
         }
         XCTAssertEqual(StubURLProtocol.recordedRequests.count, 1)
+    }
+
+    func testUpdateOnADeletedTaskThrowsTaskNotFoundAndSendsNoPatch() async {
+        StubURLProtocol.handler = Self.existingTaskHandler(name: nil)
+        await assertThrows(.taskNotFound) {
+            try await self.service.update(self.makeTask())
+        }
+        XCTAssertEqual(StubURLProtocol.recordedRequests.map(\.method), ["GET"])
+        XCTAssertEqual(StubURLProtocol.recordedRequests.first?.url.path, "/users/uid-123/taskItems/task-1/name.json")
     }
 
     // MARK: - complete

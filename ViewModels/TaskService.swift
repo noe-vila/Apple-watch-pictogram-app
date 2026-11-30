@@ -23,6 +23,7 @@ protocol TaskServiceProtocol {
     /// Crea o sobrescribe el nodo `/taskItems/{task.id}`: el id local es la clave de Firebase.
     func save(_ task: PictoTask) async throws
     /// Actualiza los campos editables de `/taskItems/{task.id}` sin tocar el historial (`lastTimeTaskDone`, `success`, `failed`, `help`).
+    /// Lanza `TaskServiceError.taskNotFound` (sin escribir nada) si la tarea ya no existe.
     func update(_ task: PictoTask) async throws
     /// Registra el resultado de la tarea en una única actualización multi-ruta (atómica):
     /// `lastTimeTaskDone` y una entrada nueva en `success` o `failed` con el progreso.
@@ -74,6 +75,7 @@ final class FirebaseTaskService: TaskServiceProtocol {
     }
 
     func update(_ task: PictoTask) async throws {
+        try await ensureTaskExists(task.id)
         _ = try await send("PATCH", path: { "/users/\($0)/taskItems/\(task.id).json" }, body: taskBody(for: task))
     }
 

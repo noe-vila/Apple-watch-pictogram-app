@@ -39,6 +39,8 @@ final class TaskViewModel: ObservableObject {
     private var pendingTasks: [String: PictoTask] = [:]
     /// Identifica la última operación en curso por id para que una anterior no limpie el estado de una posterior.
     private var pendingTokens: [String: UUID] = [:]
+    /// Última versión de cada tarea confirmada en el servidor, para deshacer ediciones fallidas.
+    private var confirmedTasks: [String: PictoTask] = [:]
     /// Se incrementa en `reset()`: las operaciones que terminan tras cerrar sesión no publican nada.
     private var sessionEpoch = 0
     /// Cada `loadTasks` incrementa la generación; solo la carga más reciente publica datos o apaga `isLoading`.
@@ -94,10 +96,12 @@ final class TaskViewModel: ObservableObject {
                 // intento se aplica igualmente (con las altas pendientes) para no quedarse sin datos.
                 if version == mutationVersion { break }
             }
+            confirmedTasks = Dictionary(tasks.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
             taskItems = mergingPendingTasks(into: tasks)
         } catch TaskServiceError.notAuthenticated {
             guard generation == loadGeneration else { return }
             taskItems = []
+            confirmedTasks = [:]
         } catch {
             guard !Task.isCancelled, generation == loadGeneration else { return }
             self.error = TaskError(message: "No se pudieron cargar las tareas. Comprueba tu conexión.")
@@ -113,6 +117,7 @@ final class TaskViewModel: ObservableObject {
         pendingTasks = [:]
         pendingSaves = [:]
         pendingTokens = [:]
+        confirmedTasks = [:]
         error = nil
     }
 
@@ -128,20 +133,24 @@ final class TaskViewModel: ObservableObject {
 
         Self.insertSorted(task, into: &taskItems)
 
-        enqueuePendingSave(for: task, errorMessage: "No se pudo guardar la tarea. Se ha deshecho el cambio.") { _, _ in
+        enqueuePendingSave(for: task, errorMessage: "No se pudo guardar la tarea. Se ha deshecho el cambio.") { epoch, _ in
             try await self.taskService.save(task)
+            guard epoch == self.sessionEpoch else { return false }
+            self.confirmedTasks[task.id] = task
             return true
-        } rollback: {
+        } rollback: { _ in
             self.taskItems.removeAll { $0.id == task.id }
+            self.pendingTasks[task.id] = nil
         }
         return .added
     }
 
     /// Validación local, reemplazo optimista conservando `taskTodayDone` y `stats`, reordenado por
-    /// `startDate.timeOfDay()` y PATCH en segundo plano; si falla, restaura la versión previa.
+    /// `startDate.timeOfDay()` y PATCH en segundo plano; si falla, restaura la versión confirmada.
     @discardableResult
     func updateTask(_ edited: PictoTask) -> AddTaskResult {
-        guard let existingIndex = taskItems.firstIndex(where: { $0.id == edited.id }) else {
+        guard !deletingTaskIDs.contains(edited.id),
+              let existingIndex = taskItems.firstIndex(where: { $0.id == edited.id }) else {
             return .notFound
         }
         if let invalid = validateTimeSlot(start: edited.startDate, end: edited.endDate, excludingID: edited.id) {
@@ -162,12 +171,25 @@ final class TaskViewModel: ObservableObject {
                 guard epoch == self.sessionEpoch, self.getTaskIndex(task: updated) != nil else { return false }
             }
             try await self.taskService.update(updated)
+            guard epoch == self.sessionEpoch else { return false }
+            self.confirmedTasks[updated.id] = updated
             return true
-        } rollback: {
-            if let index = self.getTaskIndex(task: updated) {
-                self.taskItems[index] = previous
-                self.taskItems.sort { $0.startDate.timeOfDay() < $1.startDate.timeOfDay() }
-            }
+        } rollback: { isLatest in
+            guard isLatest,
+                  let confirmed = self.confirmedTasks[updated.id],
+                  let index = self.getTaskIndex(task: updated) else { return }
+            let current = self.taskItems[index]
+            self.taskItems[index] = PictoTask(
+                id: current.id,
+                imageData: Data(base64Encoded: confirmed.imageData) ?? Data(),
+                name: confirmed.name,
+                startDate: confirmed.startDate,
+                endDate: confirmed.endDate,
+                avgColorData: Data(base64Encoded: confirmed.avgColorData) ?? Data(),
+                taskTodayDone: current.taskTodayDone,
+                stats: current.stats
+            )
+            self.taskItems.sort { $0.startDate.timeOfDay() < $1.startDate.timeOfDay() }
         }
         return .added
     }
@@ -190,14 +212,14 @@ final class TaskViewModel: ObservableObject {
     private func enqueuePendingSave(for task: PictoTask,
                                     errorMessage: String,
                                     operation: @escaping (_ epoch: Int, _ previousSave: Task<Void, Never>?) async throws -> Bool,
-                                    rollback: @escaping () -> Void) {
+                                    rollback: @escaping (_ isLatest: Bool) -> Void) {
         let epoch = sessionEpoch
         let token = UUID()
         let previousSave = pendingSaves[task.id]
         pendingTasks[task.id] = task
         pendingTokens[task.id] = token
         let save = Task {
-            await self.performPendingSave(id: task.id,
+            await self.performPendingSave(task: task,
                                           epoch: epoch,
                                           token: token,
                                           errorMessage: errorMessage,
@@ -208,21 +230,24 @@ final class TaskViewModel: ObservableObject {
         pendingSaves[task.id] = save
     }
 
-    private func performPendingSave(id: String,
+    private func performPendingSave(task: PictoTask,
                                     epoch: Int,
                                     token: UUID,
                                     errorMessage: String,
                                     operation: () async throws -> Bool,
-                                    rollback: () -> Void) async {
-        defer { clearPending(id: id, epoch: epoch, token: token) }
+                                    rollback: (_ isLatest: Bool) -> Void) async {
+        defer { clearPending(id: task.id, epoch: epoch, token: token) }
         do {
             let shouldNotify = try await operation()
             guard shouldNotify, epoch == sessionEpoch else { return }
             mutationVersion += 1
             syncNotifier?.notifyTasksChanged()
+        } catch TaskServiceError.taskNotFound {
+            guard epoch == sessionEpoch else { return }
+            handleTaskNotFound(task)
         } catch {
             guard epoch == sessionEpoch else { return }
-            rollback()
+            rollback(pendingTokens[task.id] == token)
             self.error = TaskError(message: errorMessage)
         }
     }
@@ -249,6 +274,7 @@ final class TaskViewModel: ObservableObject {
             try await taskService.delete(taskID: task.id)
             guard epoch == sessionEpoch else { return }
             taskItems.removeAll { $0.id == task.id }
+            confirmedTasks[task.id] = nil
             mutationVersion += 1
             syncNotifier?.notifyTasksChanged()
         } catch {
@@ -261,18 +287,22 @@ final class TaskViewModel: ObservableObject {
         deletingTaskIDs.contains(task.id)
     }
 
-    /// Espera al guardado en curso de la tarea, si lo hay. Devuelve `false` si entretanto se
-    /// cerró sesión o el guardado falló (la tarea ya no está en la lista).
+    /// Espera a todos los guardados/ediciones en curso de la tarea (incluidos los encadenados
+    /// durante la espera). Devuelve `false` si se cerró sesión o la tarea ya no está en la lista.
     private func waitForPendingSave(of task: PictoTask, epoch: Int) async -> Bool {
-        guard let save = pendingSaves[task.id] else { return true }
-        await save.value
-        return epoch == sessionEpoch && getTaskIndex(task: task) != nil
+        while let save = pendingSaves[task.id] {
+            await save.value
+            guard epoch == sessionEpoch else { return false }
+        }
+        return getTaskIndex(task: task) != nil
     }
 
     /// La tarea se borró en el otro dispositivo: se quita de la lista y se avisa. No se notifica
     /// al otro dispositivo (allí ya no existe), pero sí invalida las cargas en curso.
     private func handleTaskNotFound(_ task: PictoTask) {
         taskItems.removeAll { $0.id == task.id }
+        confirmedTasks[task.id] = nil
+        pendingTasks[task.id] = nil
         mutationVersion += 1
         self.error = TaskError(message: Self.taskNotFoundMessage)
     }

@@ -42,8 +42,10 @@ struct HomeView: View {
                                 taskBeingEdited = task
                             }) {
                                 TaskItemView(task: task)
+                                    .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .disabled(taskViewModel.isDeleting(task))
                             .accessibilityHint("Toca para editar")
                         }
                     }

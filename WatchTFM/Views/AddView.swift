@@ -86,9 +86,9 @@ struct AddView: View {
         avgColor = result.image.dominantColor ?? UIColor.white
     }
 
-    /// `true` si el usuario ha elegido un pictograma distinto del icono por defecto.
+    /// `true` si el usuario ha elegido un pictograma distinto del icono por defecto y con datos válidos.
     private var hasSelectedPictogram: Bool {
-        selectedImage != nil && selectedImage != Image(systemName: "figure.wave")
+        selectedImage != nil && selectedImage != Image(systemName: "figure.wave") && !selectedImageData.isEmpty
     }
 
     private var taskNameField: some View {
