@@ -40,6 +40,7 @@ After any change, build **both** schemes, because the shared files compile into 
   - `save`: **PUT** to `/taskItems/{id}`; the local UUID is the Firebase key.
   - `complete`: a single atomic multi-path **PATCH** of `lastTimeTaskDone` and `success|failed/<uuid>: progress`.
   - `recordHelp`: PATCH to `help/<uuid>: timestamp`.
+  - `update`: **PATCH** of the five editable fields only (name, pictogram, color, times), so `lastTimeTaskDone`/`success`/`failed`/`help` survive an edit.
   - `delete`.
 
   Never PUT an existing task: that wipes its history.
@@ -50,7 +51,7 @@ After any change, build **both** schemes, because the shared files compile into 
 **TaskViewModel invariants.** Keep these when changing it, and add tests:
 - Tasks are times of day. Every comparison uses `Date.timeOfDay()`, which normalizes to 2000-01-01 and keeps h/m/s.
 - Overlap is strict (adjacent tasks are allowed). The current task is in `[start, end)`. `now` is injectable.
-- `addTask` validates (`AddTaskResult`), inserts optimistically and saves in the background (`pendingSaves`/`pendingTasks`). A failed save rolls back and sets `error`. A load that finishes during a pending save keeps the optimistic task. `removeTask` waits for that task's own pending PUT.
+- `addTask` and `updateTask` validate (`AddTaskResult`; an edit only overlaps-checks against *other* tasks), apply optimistically and persist in the background (`pendingSaves`/`pendingTasks`/`pendingTokens`; consecutive edits of one task are chained). A pending edit that meets a load keeps its edited fields but takes "done today" and stats from the server. A failed save rolls back and sets `error`. A load that finishes during a pending save keeps the optimistic task. `removeTask` waits for that task's own pending PUT.
 - `loadGeneration`: only the newest load publishes or clears `isLoading`. `mutationVersion`: a snapshot requested before a confirmed change is discarded and fetched again. `sessionEpoch`: `reset()` (logout) makes in-flight operations finish silently.
 - `completeTask` takes a per-id in-flight guard (`completingTaskIDs`), so the watch cannot record a task twice; `removeTask` has its own guard (`deletingTaskIDs`). `complete` and `recordHelp` first check that the task still exists (`TaskServiceError.taskNotFound`, so a PATCH never creates an orphan node).
 - "Done today" comes from `lastTimeTaskDone` at parse time. Both `ContentView`s reload when the scene becomes active and on `NSCalendarDayChanged`. Each confirmed remote change calls `syncNotifier?.notifyTasksChanged()` once.
@@ -60,7 +61,7 @@ After any change, build **both** schemes, because the shared files compile into 
 
 **Views worth knowing:**
 - **iOS:**
-  - `AppTab` drives the tab switch in `ContentView`. Tapping a pictogram in Search opens `AddView` with it preselected.
+  - `AppTab` drives the tab switch in `ContentView`. Tapping a task in Home (outside edit mode) opens `AddView(editingTask:)`. Tapping a pictogram in Search opens `AddView` with it preselected.
   - `ProfileView` opens a single `.sheet(item:)` showing `StatisticsView`, built with Swift Charts.
   - `AppAppearance.configure()` runs once in `App.init`.
 - **Watch:**

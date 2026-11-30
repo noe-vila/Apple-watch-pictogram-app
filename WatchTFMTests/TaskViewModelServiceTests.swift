@@ -413,6 +413,31 @@ final class TaskViewModelServiceTests: XCTestCase {
         XCTAssertEqual(vm.getTaskItems().map(\.name), ["Segunda"])
     }
 
+    func testLoadDuringPendingEditKeepsEditedFieldsButServerProgress() async {
+        // Mientras el PATCH de una edición está en curso llega una carga (p. ej. por la señal del
+        // reloj): se conservan los campos editados, pero "hecha hoy" y las estadísticas vienen del
+        // servidor, que puede tener registros más recientes que la copia del editor.
+        let original = task("Desayunar", 8, 9, id: "t1")
+        let vm = await loadedViewModel([original])
+        service.suspendUpdates = true
+        XCTAssertEqual(vm.updateTask(task("Desayuno tranquilo", 8, 9, id: "t1")), .added)
+        await TestHelpers.waitUntil("update en curso") { self.service.pendingUpdateCount == 1 }
+
+        var fresh = original
+        fresh.taskTodayDone = true
+        fresh.stats.successCount = 3
+        service.fetchResult = .success([fresh])
+        await vm.loadTasks()
+
+        let item = vm.getTaskItems().first
+        XCTAssertEqual(item?.name, "Desayuno tranquilo")
+        XCTAssertEqual(item?.taskTodayDone, true)
+        XCTAssertEqual(item?.stats.successCount, 3)
+        service.resumeUpdates()
+        await vm.pendingSave?.value
+        XCTAssertEqual(vm.getTaskItems().first?.name, "Desayuno tranquilo")
+    }
+
     func testRemoveTaskDeletesByIdOnlyAfterSuccess() async {
         let a = task("A", 8, 9), b = task("B", 10, 11)
         let vm = await loadedViewModel([a, b])
@@ -1019,6 +1044,313 @@ final class TaskViewModelServiceTests: XCTestCase {
         XCTAssertTrue(vm.getTaskItems().isEmpty)
         XCTAssertEqual(vm.error?.message, "No se pudo guardar la tarea. Se ha deshecho el cambio.")
         XCTAssertEqual(spy.count, 0)
+    }
+
+    // MARK: - updateTask
+
+    func testUpdateTaskSuccessPersistsAndNotifiesSyncOnce() async {
+        let spy = SyncSpy()
+        let stats = TaskStats(successCount: 2, failedCount: 0, helpCount: 1, progressSamples: [0.4, 0.8])
+        let original = PictoTask(id: "id-1", name: "Original",
+                                 startDate: TestHelpers.timeOfDay(8, 0),
+                                 endDate: TestHelpers.timeOfDay(9, 0),
+                                 taskTodayDone: true, stats: stats)
+        let vm = await viewModel([original], spy: spy)
+
+        let edited = PictoTask(id: "id-1", name: "Editada",
+                               startDate: TestHelpers.timeOfDay(10, 0),
+                               endDate: TestHelpers.timeOfDay(11, 0))
+        XCTAssertEqual(vm.updateTask(edited), .added)
+        await vm.pendingSave?.value
+
+        XCTAssertEqual(service.updatedTasks.count, 1)
+        XCTAssertEqual(service.updatedTasks.first?.name, "Editada")
+        XCTAssertEqual(service.updatedTasks.first?.taskTodayDone, true)
+        XCTAssertEqual(service.updatedTasks.first?.stats, stats)
+        XCTAssertEqual(vm.getTaskItems().map(\.name), ["Editada"])
+        XCTAssertEqual(spy.count, 1)
+        XCTAssertNil(vm.error)
+    }
+
+    func testUpdateTaskFailureRestoresPreviousVersionAndSetsError() async {
+        let spy = SyncSpy()
+        let original = task("Original", 8, 9, id: "id-1")
+        let other = task("Otra", 10, 11, id: "id-2")
+        let vm = await viewModel([original, other], spy: spy)
+
+        service.suspendUpdates = true
+        service.updateError = TaskServiceError.http(statusCode: 500)
+        let edited = task("Editada", 12, 13, id: "id-1")
+        XCTAssertEqual(vm.updateTask(edited), .added)
+        XCTAssertEqual(vm.getTaskItems().map(\.name), ["Otra", "Editada"])
+        await TestHelpers.waitUntil("update en curso") { self.service.pendingUpdateCount == 1 }
+
+        service.resumeUpdates()
+        await vm.pendingSave?.value
+
+        XCTAssertEqual(vm.getTaskItems(), [original, other])
+        XCTAssertEqual(vm.error?.message, "No se pudo guardar el cambio. Se ha deshecho.")
+        XCTAssertEqual(spy.count, 0)
+    }
+
+    func testLoadDuringPendingUpdateKeepsEditedVersion() async {
+        let original = task("Original", 10, 11, id: "id-1")
+        let other = task("Otra", 8, 9, id: "id-2")
+        let vm = await loadedViewModel([other, original])
+
+        service.suspendUpdates = true
+        let edited = task("Editada", 6, 7, id: "id-1")
+        XCTAssertEqual(vm.updateTask(edited), .added)
+        await TestHelpers.waitUntil("update en curso") { self.service.pendingUpdateCount == 1 }
+
+        service.fetchResult = .success([other, original])
+        await vm.loadTasks()
+        XCTAssertEqual(vm.getTaskItems().map(\.id), ["id-1", "id-2"])
+        XCTAssertEqual(vm.getTaskItems().map(\.name), ["Editada", "Otra"])
+
+        service.resumeUpdates()
+        await vm.pendingSave?.value
+        XCTAssertEqual(vm.getTaskItems().map(\.name), ["Editada", "Otra"])
+        XCTAssertNil(vm.error)
+    }
+
+    func testRemoveTaskWaitsForPendingUpdate() async {
+        let original = task("Original", 8, 9, id: "id-1")
+        let vm = await loadedViewModel([original])
+
+        service.suspendUpdates = true
+        let edited = task("Editada", 9, 10, id: "id-1")
+        XCTAssertEqual(vm.updateTask(edited), .added)
+        await TestHelpers.waitUntil("update en curso") { self.service.pendingUpdateCount == 1 }
+
+        let removal = Task { await vm.removeTask(edited) }
+        for _ in 0..<50 { await Task.yield() }
+        XCTAssertTrue(service.deletedIDs.isEmpty, "no hay DELETE mientras el PATCH sigue en curso")
+
+        service.resumeUpdates()
+        await removal.value
+        XCTAssertEqual(service.deletedIDs, ["id-1"])
+        XCTAssertTrue(vm.getTaskItems().isEmpty)
+        XCTAssertNil(vm.error)
+    }
+
+    func testFailingUpdateAfterResetPublishesNothingAndDoesNotNotify() async {
+        let spy = SyncSpy()
+        let original = task("Original", 8, 9, id: "id-1")
+        let vm = await viewModel([original], spy: spy)
+
+        service.suspendUpdates = true
+        service.updateError = MockError(message: "update")
+        XCTAssertEqual(vm.updateTask(task("Editada", 9, 10, id: "id-1")), .added)
+        await TestHelpers.waitUntil("update en curso") { self.service.pendingUpdateCount == 1 }
+
+        vm.reset()
+        service.resumeUpdates()
+        await vm.pendingSave?.value
+
+        XCTAssertNil(vm.error)
+        XCTAssertTrue(vm.getTaskItems().isEmpty)
+        XCTAssertEqual(spy.count, 0)
+    }
+
+    func testConsecutiveUpdatesFirstFailsSecondSucceedsKeepsSecondAndSetsError() async {
+        let spy = SyncSpy()
+        let t0 = task("T0", 8, 9, id: "id-1")
+        let vm = await viewModel([t0], spy: spy)
+
+        service.suspendUpdates = true
+        service.updateError = TaskServiceError.http(statusCode: 500)
+        let t1 = task("T1", 9, 10, id: "id-1")
+        let t2 = task("T2", 10, 11, id: "id-1")
+        XCTAssertEqual(vm.updateTask(t1), .added)
+        await TestHelpers.waitUntil("primer update en curso") { self.service.pendingUpdateCount == 1 }
+
+        XCTAssertEqual(vm.updateTask(t2), .added)
+        let lastSave = vm.pendingSave
+
+        service.resumeFirstUpdate()
+        await TestHelpers.waitUntil("segundo update en curso") { self.service.pendingUpdateCount == 1 }
+        XCTAssertEqual(vm.getTaskItems().map(\.name), ["T2"], "Un fallo antiguo no pisa una edición más reciente")
+        XCTAssertNotNil(vm.error)
+
+        service.updateError = nil
+        service.resumeUpdates()
+        await lastSave?.value
+
+        XCTAssertEqual(vm.getTaskItems().map(\.name), ["T2"])
+        XCTAssertEqual(service.updatedTasks.map(\.name), ["T1", "T2"])
+        XCTAssertEqual(spy.count, 1)
+
+        // Comprueba que la versión confirmada final es T2 haciendo fallar una edición posterior.
+        service.suspendUpdates = false
+        service.updateError = TaskServiceError.http(statusCode: 500)
+        XCTAssertEqual(vm.updateTask(task("T3", 11, 12, id: "id-1")), .added)
+        await vm.pendingSave?.value
+        XCTAssertEqual(vm.getTaskItems().map(\.name), ["T2"])
+        XCTAssertEqual(vm.getTaskItems().first?.startDate, t2.startDate)
+        XCTAssertEqual(vm.getTaskItems().first?.endDate, t2.endDate)
+    }
+
+    func testConsecutiveUpdatesBothFailRestoresConfirmedVersion() async {
+        let t0 = PictoTask(id: "id-1", imageData: Data([1]), name: "T0",
+                           startDate: TestHelpers.timeOfDay(8, 0),
+                           endDate: TestHelpers.timeOfDay(9, 0),
+                           avgColorData: Data([2]))
+        let vm = await loadedViewModel([t0])
+
+        service.suspendUpdates = true
+        service.updateError = TaskServiceError.http(statusCode: 500)
+        let t1 = PictoTask(id: "id-1", imageData: Data([3]), name: "T1",
+                           startDate: TestHelpers.timeOfDay(9, 0),
+                           endDate: TestHelpers.timeOfDay(10, 0),
+                           avgColorData: Data([4]))
+        let t2 = PictoTask(id: "id-1", imageData: Data([5]), name: "T2",
+                           startDate: TestHelpers.timeOfDay(10, 0),
+                           endDate: TestHelpers.timeOfDay(11, 0),
+                           avgColorData: Data([6]))
+
+        XCTAssertEqual(vm.updateTask(t1), .added)
+        await TestHelpers.waitUntil("primer update en curso") { self.service.pendingUpdateCount == 1 }
+        XCTAssertEqual(vm.updateTask(t2), .added)
+        let lastSave = vm.pendingSave
+
+        service.resumeFirstUpdate()
+        await TestHelpers.waitUntil("segundo update en curso") { self.service.pendingUpdateCount == 1 }
+        XCTAssertEqual(vm.getTaskItems().map(\.name), ["T2"])
+
+        service.resumeUpdates()
+        await lastSave?.value
+
+        XCTAssertEqual(vm.getTaskItems(), [t0])
+        XCTAssertEqual(vm.error?.message, "No se pudo guardar el cambio. Se ha deshecho.")
+    }
+
+    func testFailedUpdateAfterServerProgressKeepsDoneAndStats() async throws {
+        let t0 = task("T0", 8, 9, id: "id-1")
+        let vm = await loadedViewModel([t0])
+
+        service.suspendUpdates = true
+        service.updateError = TaskServiceError.http(statusCode: 500)
+        XCTAssertEqual(vm.updateTask(task("T1", 10, 11, id: "id-1")), .added)
+        await TestHelpers.waitUntil("update en curso") { self.service.pendingUpdateCount == 1 }
+
+        var fresh = t0
+        fresh.taskTodayDone = true
+        fresh.stats.successCount = 3
+        service.fetchResult = .success([fresh])
+        await vm.loadTasks()
+
+        service.resumeUpdates()
+        await vm.pendingSave?.value
+
+        let item = try XCTUnwrap(vm.getTaskItems().first)
+        XCTAssertEqual(item.name, "T0")
+        XCTAssertEqual(item.startDate, t0.startDate)
+        XCTAssertEqual(item.endDate, t0.endDate)
+        XCTAssertTrue(item.taskTodayDone)
+        XCTAssertEqual(item.stats.successCount, 3)
+        XCTAssertEqual(vm.error?.message, "No se pudo guardar el cambio. Se ha deshecho.")
+    }
+
+    func testRemoveTaskWaitsForChainedUpdatesBeforeDelete() async {
+        let t0 = task("T0", 8, 9, id: "id-1")
+        let vm = await loadedViewModel([t0])
+
+        service.suspendUpdates = true
+        XCTAssertEqual(vm.updateTask(task("T1", 9, 10, id: "id-1")), .added)
+        await TestHelpers.waitUntil("primer update en curso") { self.service.pendingUpdateCount == 1 }
+
+        XCTAssertEqual(vm.updateTask(task("T2", 10, 11, id: "id-1")), .added)
+        let removal = Task { await vm.removeTask(t0) }
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertTrue(service.deletedIDs.isEmpty)
+
+        service.resumeFirstUpdate()
+        await TestHelpers.waitUntil("segundo update en curso") { self.service.pendingUpdateCount == 1 }
+        XCTAssertTrue(service.deletedIDs.isEmpty)
+
+        service.resumeUpdates()
+        await removal.value
+
+        XCTAssertEqual(service.callLog, ["fetch", "update:id-1:T1", "update:id-1:T2", "delete:id-1"])
+        XCTAssertTrue(vm.getTaskItems().isEmpty)
+        XCTAssertNil(vm.error)
+    }
+
+    func testCompleteTaskWaitsForEditChainedDuringWait() async {
+        let t0 = task("T0", 8, 9, id: "id-1")
+        let vm = await loadedViewModel([t0])
+
+        service.suspendUpdates = true
+        XCTAssertEqual(vm.updateTask(task("T1", 9, 10, id: "id-1")), .added)
+        await TestHelpers.waitUntil("primer update en curso") { self.service.pendingUpdateCount == 1 }
+
+        let complete = Task { await vm.completeTask(t0, isSuccess: true) }
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertTrue(service.completeCalls.isEmpty)
+
+        XCTAssertEqual(vm.updateTask(task("T2", 10, 11, id: "id-1")), .added)
+        service.resumeFirstUpdate()
+        await TestHelpers.waitUntil("segundo update en curso") { self.service.pendingUpdateCount == 1 }
+        XCTAssertTrue(service.completeCalls.isEmpty)
+
+        service.resumeUpdates()
+        await complete.value
+
+        XCTAssertEqual(service.callLog, ["fetch", "update:id-1:T1", "update:id-1:T2", "complete:id-1"])
+        XCTAssertTrue(vm.getTaskItems().first?.taskTodayDone == true)
+    }
+
+    func testUpdateTaskWhileDeletingReturnsNotFoundAndSendsNoPatch() async {
+        let t0 = task("T0", 8, 9, id: "id-1")
+        let vm = await loadedViewModel([t0])
+
+        service.suspendDeletes = true
+        let removal = Task { await vm.removeTask(t0) }
+        await TestHelpers.waitUntil("delete en curso") { self.service.pendingDeleteCount == 1 }
+        XCTAssertTrue(vm.isDeleting(t0))
+
+        XCTAssertEqual(vm.updateTask(task("Editada", 10, 11, id: "id-1")), .notFound)
+        XCTAssertTrue(service.updatedTasks.isEmpty)
+        XCTAssertEqual(vm.getTaskItems(), [t0])
+
+        service.resumeDeletes()
+        await removal.value
+        XCTAssertTrue(vm.getTaskItems().isEmpty)
+        XCTAssertTrue(service.updatedTasks.isEmpty)
+    }
+
+    func testUpdateTaskOnTaskDeletedElsewhereRemovesTaskAndSetsNotFoundMessage() async {
+        let spy = SyncSpy()
+        let a = task("A", 8, 9, id: "id-1"), b = task("B", 10, 11, id: "id-2")
+        let vm = await viewModel([a, b], spy: spy)
+
+        service.updateError = TaskServiceError.taskNotFound
+        XCTAssertEqual(vm.updateTask(task("Editada", 9, 10, id: "id-1")), .added)
+        await vm.pendingSave?.value
+
+        XCTAssertEqual(vm.getTaskItems(), [b])
+        XCTAssertEqual(vm.error?.message, TaskViewModel.taskNotFoundMessage)
+        XCTAssertEqual(spy.count, 0)
+    }
+
+    func testFailedAddWithChainedEditRemovesTaskAndSkipsPatch() async {
+        let vm = await loadedViewModel([])
+        service.suspendSaves = true
+        service.saveError = TaskServiceError.http(statusCode: 500)
+        let t0 = task("T0", 8, 9, id: "id-1")
+        XCTAssertEqual(vm.addTask(t0), .added)
+        await TestHelpers.waitUntil("save en curso") { self.service.pendingSaveCount == 1 }
+
+        XCTAssertEqual(vm.updateTask(task("T1", 9, 10, id: "id-1")), .added)
+        let lastSave = vm.pendingSave
+
+        service.resumeSaves()
+        await lastSave?.value
+
+        XCTAssertTrue(vm.getTaskItems().isEmpty)
+        XCTAssertTrue(service.updatedTasks.isEmpty)
+        XCTAssertEqual(vm.error?.message, "No se pudo guardar la tarea. Se ha deshecho el cambio.")
     }
 }
 

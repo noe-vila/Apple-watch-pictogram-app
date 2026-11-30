@@ -21,15 +21,23 @@ struct AddView: View {
     @State private var showAddErrorAlert: Bool = false
     @State private var addErrorMessage: String = ""
     @State private var avgColor: UIColor = UIColor.white
+    @State private var hasLoadedEditingTask = false
     var taskViewModel: TaskViewModel
     @StateObject var searchViewModel = SearchViewModel()
     @Binding var isPresentingAddView: Bool
     @Binding var refreshHome: Bool
     var initialPictogram: PictogramResult? = nil
+    var editingTask: PictoTask? = nil
     
     
     var body: some View {
         VStack (spacing: 50) {
+            if editingTask != nil {
+                Text("EDITAR TAREA")
+                    .font(.caption)
+                    .fontWeight(.semibold)
+                    .foregroundColor(.secondary)
+            }
             Spacer()
             taskNameField
             pictogramField
@@ -56,7 +64,10 @@ struct AddView: View {
         })
         .padding()
         .onAppear {
-            if let initialPictogram, !hasSelectedPictogram {
+            if let task = editingTask, !hasLoadedEditingTask {
+                hasLoadedEditingTask = true
+                prefill(from: task)
+            } else if let initialPictogram, !hasSelectedPictogram {
                 select(initialPictogram)
             }
         }
@@ -75,9 +86,9 @@ struct AddView: View {
         avgColor = result.image.dominantColor ?? UIColor.white
     }
 
-    /// `true` si el usuario ha elegido un pictograma distinto del icono por defecto.
+    /// `true` si el usuario ha elegido un pictograma distinto del icono por defecto y con datos válidos.
     private var hasSelectedPictogram: Bool {
-        selectedImage != nil && selectedImage != Image(systemName: "figure.wave")
+        selectedImage != nil && selectedImage != Image(systemName: "figure.wave") && !selectedImageData.isEmpty
     }
 
     private var taskNameField: some View {
@@ -162,11 +173,32 @@ struct AddView: View {
         }
         .disabled(!isFormValid)
         .alert(isPresented: $showAddErrorAlert) {
-            Alert(title: Text("Error añadiendo tarea"),
+            Alert(title: Text(editingTask == nil ? "Error añadiendo tarea" : "Error editando tarea"),
                   message: Text(addErrorMessage),
                   dismissButton: .default(Text("OK"))
             )
         }
+    }
+
+    private func prefill(from task: PictoTask) {
+        isStartTimeModified = true
+        taskName = task.name
+        startTime = todayTime(from: task.startDate)
+        endTime = todayTime(from: task.endDate)
+        selectedImage = Image(uiImage: task.uiImage)
+        selectedImageData = Data(base64Encoded: task.imageData) ?? Data()
+        avgColor = task.uiAvgColor
+        validateForm()
+    }
+
+    private func todayTime(from date: Date) -> Date {
+        let calendar = Calendar.current
+        let time = calendar.dateComponents([.hour, .minute], from: date)
+        var components = calendar.dateComponents([.year, .month, .day], from: .now)
+        components.hour = time.hour
+        components.minute = time.minute
+        components.second = 0
+        return calendar.date(from: components) ?? date
     }
 
     private func validateForm() {
@@ -177,21 +209,37 @@ struct AddView: View {
         let calendar = Calendar.current
 
         let startTimeWithHMS = startTime.timeOfDay(calendar: calendar)
-
         let endTimeWithHMS = endTime.timeOfDay(calendar: calendar)
 
-        let task = PictoTask(imageData: selectedImageData,
-                        name: taskName,
-                        startDate: startTimeWithHMS,
-                        endDate: endTimeWithHMS,
-                        avgColorData: avgColor.encodeToData())
+        let result: TaskViewModel.AddTaskResult
+        if let editing = editingTask {
+            let edited = PictoTask(id: editing.id,
+                                   imageData: selectedImageData,
+                                   name: taskName,
+                                   startDate: startTimeWithHMS,
+                                   endDate: endTimeWithHMS,
+                                   avgColorData: avgColor.encodeToData(),
+                                   taskTodayDone: editing.taskTodayDone,
+                                   stats: editing.stats)
+            result = taskViewModel.updateTask(edited)
+        } else {
+            let task = PictoTask(imageData: selectedImageData,
+                                 name: taskName,
+                                 startDate: startTimeWithHMS,
+                                 endDate: endTimeWithHMS,
+                                 avgColorData: avgColor.encodeToData())
+            result = taskViewModel.addTask(task)
+        }
 
-        switch taskViewModel.addTask(task) {
+        switch result {
         case .overlaps(let overlapped):
             addErrorMessage = "La tarea que intentas añadir se superpone en el tiempo con \(overlapped), por favor, modifica el tiempo para que no se superpongan y vuelve a guardar"
             showAddErrorAlert = true
         case .invalidTimeRange:
             addErrorMessage = "La hora de fin debe ser posterior a la de inicio"
+            showAddErrorAlert = true
+        case .notFound:
+            addErrorMessage = "La tarea ya no existe"
             showAddErrorAlert = true
         case .added:
             refreshHome.toggle()
