@@ -8,43 +8,59 @@
 import SwiftUI
 
 struct ActionsView: View {
-    @Binding var task: PictoTask
-    @Binding var shouldPresentActions: Bool
+    let task: PictoTask
+    @Binding var isPresented: Bool
     @EnvironmentObject var taskViewModel: TaskViewModel
-    
+    @State private var showHelp = false
+
     var body: some View {
         VStack(spacing: 20) {
             HStack(spacing: 20) {
-                actionIcon("xmark.circle.fill", color: .red)
-                    .onTapGesture {
-                        taskViewModel.finishTask(task: task, isSuccess: false)
-                        taskViewModel.setTaskDone(task: task)
-                        task.taskTodayDone = true
-                        shouldPresentActions = false
-                    }
+                Button {
+                    finish(isSuccess: false)
+                } label: {
+                    actionIcon("xmark.circle.fill", color: .red)
+                }
+                .accessibilityLabel("No conseguido")
 
-                actionIcon("checkmark.circle.fill", color: .green)
-                    .onTapGesture {
-                        taskViewModel.finishTask(task: task, isSuccess: true)
-                        taskViewModel.setTaskDone(task: task)
-                        task.taskTodayDone = true
-                        shouldPresentActions = false
-                    }
-                
+                Button {
+                    finish(isSuccess: true)
+                } label: {
+                    actionIcon("checkmark.circle.fill", color: .green)
+                }
+                .accessibilityLabel("Conseguido")
             }
-            
-            HStack(spacing: 20) {
-                
-                actionIcon("questionmark.circle.fill", color: .purple)
 
-                actionIcon("arrow.uturn.down.circle.fill", color: .gray)
-                    .onTapGesture {
-                        shouldPresentActions = false
-                    }
+            HStack(spacing: 20) {
+                // Pantalla de calma encima de esta: la hoja de acciones sigue abierta debajo.
+                Button {
+                    showHelp = true
+                } label: {
+                    actionIcon("questionmark.circle.fill", color: .purple)
+                }
+                .accessibilityLabel("Ayuda")
+
+                Button {
+                    isPresented = false
+                } label: {
+                    actionIcon("arrow.uturn.down.circle.fill", color: .gray)
+                }
+                .accessibilityLabel("Volver")
             }
         }
+        .buttonStyle(.plain)
         .navigationTitle("Acciones".uppercased())
+        .navigationDestination(isPresented: $showHelp) {
+            HelpView(task: task)
+        }
         .padding(.top)
+    }
+
+    private func finish(isSuccess: Bool) {
+        let task = task
+        // Una sola petición atómica; mientras dura, `TaskView` no deja volver a abrir las acciones.
+        Task { await taskViewModel.completeTask(task, isSuccess: isSuccess) }
+        isPresented = false
     }
 
     private func actionIcon(_ systemName: String, color: Color) -> some View {

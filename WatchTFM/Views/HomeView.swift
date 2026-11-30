@@ -16,21 +16,23 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             LazyVStack {
-                ForEach(taskViewModel.getTaskItems(), id: \.self) { task in
+                ForEach(taskViewModel.getTaskItems()) { task in
                     HStack {
                         TaskItemView(task: task)
                             .opacity(isEditing ? 0.5 : 1.0)
                             .animation(.default, value: isEditing)
                         if isEditing {
                             Button(action: {
-                                guard let index = taskViewModel.getTaskIndex(task: task) else { return }
-                                withAnimation {
-                                    taskViewModel.removeTask(index: index)
+                                Task {
+                                    await taskViewModel.removeTask(task)
                                 }
                             }) {
                                 Image(systemName: "trash")
                                     .foregroundColor(.red)
                             }
+                            // Un segundo toque mientras se borra no envía otro DELETE.
+                            .disabled(taskViewModel.isDeleting(task))
+                            .accessibilityLabel("Eliminar \(task.name)")
                             .padding()
                             .frame(height: 50)
                             .transition(.scale)
@@ -39,6 +41,8 @@ struct HomeView: View {
                 }
             }
             .animation(.default, value: refreshHome)
+            // Anima altas y bajas (las filas se identifican por `id`).
+            .animation(.default, value: taskViewModel.getTaskItems().map(\.id))
         }
         .padding(.bottom, 20)
         .navigationBarItems(trailing: Button(action: {
@@ -48,13 +52,15 @@ struct HomeView: View {
                 .rotationEffect(.degrees(isEditing ? 360 : 0))
                 .animation(.easeInOut, value: isEditing)
                 .foregroundColor(Color.primary)
-        })
+        }
+        .accessibilityLabel(isEditing ? "Terminar edición" : "Editar"))
         .navigationBarItems(leading: Button(action: {
             showInfo.toggle()
         }) {
             Image(systemName: "info.circle.fill")
                 .foregroundColor(Color.primary)
-        })
+        }
+        .accessibilityLabel("Información"))
         .sheet(isPresented: $showInfo) {
             AuthorView()
         }

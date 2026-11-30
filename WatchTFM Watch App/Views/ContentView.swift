@@ -10,19 +10,53 @@ import SwiftUI
 struct ContentView: View {
     @StateObject private var loginViewModel = LoginViewModel()
     @EnvironmentObject var taskViewModel: TaskViewModel
-    @State private var refreshHome = false
-    
-    @ObservedObject private var connectivityManager = WatchConnectivityManager.shared
+    @Environment(\.scenePhase) private var scenePhase
     
     var body: some View {
-        if loginViewModel.isLoggedIn {
-            if taskViewModel.isLoading {
-                ProgressView()
+        Group {
+            if loginViewModel.isLoggedIn {
+                // Las recargas con datos ya presentes (p. ej. sync desde el iPhone) no muestran spinner
+                // ni reinician el carrusel.
+                if taskViewModel.isLoading && taskViewModel.getTaskItems().isEmpty {
+                    ProgressView()
+                } else {
+                    TaskListView()
+                }
             } else {
-                TaskListView()
+                LoginView(viewModel: loginViewModel)
             }
-        } else {
-            LoginView(viewModel: loginViewModel, refreshHome: $refreshHome)
         }
+        .task(id: loginViewModel.isLoggedIn) {
+            if loginViewModel.isLoggedIn {
+                await taskViewModel.loadTasks()
+            } else {
+                taskViewModel.reset()
+            }
+        }
+        .alert(item: $taskViewModel.error) { error in
+            Alert(title: Text("Error"),
+                  message: Text(error.message),
+                  dismissButton: .default(Text("OK")))
+        }
+        .onReceive(WatchConnectivityManager.shared.tasksChanged) { _ in
+            if loginViewModel.isLoggedIn {
+                Task { await taskViewModel.loadTasks() }
+            }
+        }
+        // "Hecha hoy" se calcula al cargar: se recarga al volver a primer plano y al cambiar de
+        // día, por si la app sigue viva desde ayer. Sin spinner (las tareas siguen en pantalla).
+        .onChange(of: scenePhase) { phase in
+            if phase == .active { refreshTasksIfIdle() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)
+                    .receive(on: DispatchQueue.main)) { _ in
+            refreshTasksIfIdle()
+        }
+    }
+
+    /// Una carga ya en curso (p. ej. la del arranque) sirve igual: no se lanza otra.
+    private func refreshTasksIfIdle() {
+        guard loginViewModel.isLoggedIn, !taskViewModel.isLoading else { return }
+        Task { await taskViewModel.loadTasks() }
     }
 }

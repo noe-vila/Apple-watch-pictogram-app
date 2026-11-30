@@ -1,33 +1,45 @@
 import XCTest
 @testable import WatchTFM
 
-/// Tests de la parte local del login (perfil, UserDefaults). Las llamadas a Firebase
-/// con red (signIn, createUser, sendPasswordReset) no se testean aquí.
+/// Tests de la parte local del login (perfil, defaults, verificador). Usan `MockAuthService`,
+/// un `UserDefaults` aislado y `InMemoryCredentialStore`: nada de Firebase real ni Keychain.
+@MainActor
 final class LoginViewModelTests: XCTestCase {
 
-    private let keys = ["password", "isProfileLoggedIn", "isFaceIdEnabled", "hasPassword"]
-    private var saved: [String: Any] = [:]
-    private let defaults = UserDefaults.standard
+    private var auth: MockAuthService!
+    private var credentials: InMemoryCredentialStore!
+    private var defaults: UserDefaults!
+    private var suiteName: String!
 
-    override func setUpWithError() throws {
-        try TestHelpers.ensureSignedOut()
-        saved = [:]
-        for key in keys {
-            if let value = defaults.object(forKey: key) { saved[key] = value }
-            defaults.removeObject(forKey: key)
-        }
+    override func setUp() {
+        super.setUp()
+        auth = MockAuthService()
+        credentials = InMemoryCredentialStore()
+        suiteName = UUID().uuidString
+        defaults = UserDefaults(suiteName: suiteName)
     }
 
     override func tearDown() {
-        for key in keys {
-            if let value = saved[key] { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
-        }
+        defaults.removePersistentDomain(forName: suiteName)
+        defaults = nil
+        credentials = nil
+        auth = nil
+        super.tearDown()
+    }
+
+    private func makeViewModel() -> LoginViewModel {
+        LoginViewModel(auth: auth, defaults: defaults, credentials: credentials)
+    }
+
+    /// Verificador rápido (pocas iteraciones) para los tests.
+    private func storeVerifier(_ password: String) {
+        credentials.verifier = PasswordVerifier.make(password: password, iterations: 1_000)
     }
 
     // MARK: - init
 
     func testInitWithoutUser() {
-        let vm = LoginViewModel()
+        let vm = makeViewModel()
         XCTAssertFalse(vm.isLoggedIn)
         XCTAssertFalse(vm.isProfileLoggedIn)
         XCTAssertNil(vm.user)
@@ -37,114 +49,118 @@ final class LoginViewModelTests: XCTestCase {
     }
 
     func testInitReadsProfileLoggedInFromDefaults() {
-        defaults.set(true, forKey: "isProfileLoggedIn")
-        XCTAssertTrue(LoginViewModel().isProfileLoggedIn)
+        defaults.set(true, forKey: DefaultsKey.isProfileLoggedIn)
+        XCTAssertTrue(makeViewModel().isProfileLoggedIn)
     }
 
     // MARK: - profileLogin
 
-    func testProfileLoginWithCorrectPassword() {
-        defaults.set("1234", forKey: "password")
-        let vm = LoginViewModel()
+    func testProfileLoginWithCorrectPassword() async {
+        storeVerifier("1234")
+        let vm = makeViewModel()
         vm.password = "1234"
-        vm.profileLogin()
+        await vm.profileLogin()
         XCTAssertTrue(vm.isProfileLoggedIn)
         XCTAssertEqual(vm.password, "")
         XCTAssertNil(vm.error)
-        XCTAssertTrue(defaults.bool(forKey: "isProfileLoggedIn"))
+        XCTAssertTrue(defaults.bool(forKey: DefaultsKey.isProfileLoggedIn))
     }
 
-    func testProfileLoginWithWrongPassword() {
-        defaults.set("1234", forKey: "password")
-        let vm = LoginViewModel()
+    func testProfileLoginWithWrongPassword() async {
+        storeVerifier("1234")
+        let vm = makeViewModel()
         vm.password = "0000"
-        vm.profileLogin()
+        await vm.profileLogin()
         XCTAssertFalse(vm.isProfileLoggedIn)
         XCTAssertEqual(vm.error?.message, "Contraseña incorrecta")
         XCTAssertEqual(vm.password, "0000", "La contraseña escrita no se borra al fallar")
-        XCTAssertFalse(defaults.bool(forKey: "isProfileLoggedIn"))
+        XCTAssertFalse(defaults.bool(forKey: DefaultsKey.isProfileLoggedIn))
     }
 
-    func testProfileLoginWithoutSavedPasswordDoesNothing() {
-        // Comportamiento actual: sin contraseña guardada no hay ni login ni error.
-        let vm = LoginViewModel()
+    func testProfileLoginWithoutVerifierShowsErrorFixedBug7() async {
+        // Bug 7 corregido: antes no hacía nada ni mostraba error. Ahora recurre a Firebase
+        // (sin sesión, `reauthenticate` falla) y muestra el error.
+        let vm = makeViewModel()
         vm.password = "1234"
-        vm.profileLogin()
+        await vm.profileLogin()
+        XCTAssertEqual(auth.reauthenticateCalls, ["1234"])
         XCTAssertFalse(vm.isProfileLoggedIn)
-        XCTAssertNil(vm.error)
+        XCTAssertEqual(vm.error?.message, "Contraseña incorrecta")
         XCTAssertEqual(vm.password, "1234")
+        XCTAssertNil(credentials.verifier)
     }
 
-    func testProfileLoginIsCaseSensitive() {
-        defaults.set("Abc", forKey: "password")
-        let vm = LoginViewModel()
+    func testProfileLoginIsCaseSensitive() async {
+        storeVerifier("Abc")
+        let vm = makeViewModel()
         vm.password = "abc"
-        vm.profileLogin()
+        await vm.profileLogin()
         XCTAssertFalse(vm.isProfileLoggedIn)
     }
 
     // MARK: - profileLogout
 
-    func testProfileLogout() {
-        defaults.set("1234", forKey: "password")
-        let vm = LoginViewModel()
+    func testProfileLogout() async {
+        storeVerifier("1234")
+        let stored = credentials.verifier
+        let vm = makeViewModel()
         vm.password = "1234"
-        vm.profileLogin()
+        await vm.profileLogin()
         vm.password = "algo"
         vm.profileLogout()
         XCTAssertFalse(vm.isProfileLoggedIn)
         XCTAssertEqual(vm.password, "")
-        XCTAssertFalse(defaults.bool(forKey: "isProfileLoggedIn"))
-        XCTAssertEqual(defaults.string(forKey: "password"), "1234", "No borra la contraseña guardada")
+        XCTAssertFalse(defaults.bool(forKey: DefaultsKey.isProfileLoggedIn))
+        XCTAssertEqual(credentials.verifier, stored, "No borra el verificador guardado")
     }
 
     // MARK: - faceIDProfileLogin
 
     func testFaceIDProfileLoginSetsFlag() {
-        let vm = LoginViewModel()
+        let vm = makeViewModel()
         vm.faceIDProfileLogin()
         XCTAssertTrue(vm.isProfileLoggedIn)
     }
 
-    func testFaceIDProfileLoginPersistsIsLoggedInInsteadOfProfileFlag() {
-        // Comportamiento actual (probable bug): guarda `isLoggedIn` en la clave
-        // "isProfileLoggedIn". Sin sesión de Firebase guarda `false`.
-        let vm = LoginViewModel()
+    func testFaceIDProfileLoginPersistsProfileFlagFixedBug1() {
+        // Bug 1 corregido: persiste `isProfileLoggedIn` (true), no `isLoggedIn`.
+        let vm = makeViewModel()
+        XCTAssertFalse(vm.isLoggedIn)
         vm.faceIDProfileLogin()
-        XCTAssertFalse(defaults.bool(forKey: "isProfileLoggedIn"))
-        XCTAssertFalse(LoginViewModel().isProfileLoggedIn)
-
-        vm.isLoggedIn = true
-        vm.faceIDProfileLogin()
-        XCTAssertTrue(defaults.bool(forKey: "isProfileLoggedIn"))
+        XCTAssertEqual(defaults.object(forKey: DefaultsKey.isProfileLoggedIn) as? Bool, true)
+        XCTAssertTrue(makeViewModel().isProfileLoggedIn)
     }
 
     // MARK: - firebaseLogout
 
-    func testFirebaseLogoutResetsFlags() {
-        defaults.set(true, forKey: "isProfileLoggedIn")
-        defaults.set(true, forKey: "isFaceIdEnabled")
-        defaults.set("1234", forKey: "password")
-        let vm = LoginViewModel()
+    func testFirebaseLogoutResetsFlagsAndDeletesCredentialFixedBug7() {
+        // Bug 7 corregido: el verificador local se borra al cerrar sesión.
+        defaults.set(true, forKey: DefaultsKey.isProfileLoggedIn)
+        defaults.set(true, forKey: DefaultsKey.isFaceIdEnabled)
+        storeVerifier("1234")
+        let vm = makeViewModel()
         vm.isLoggedIn = true
         vm.firebaseLogout()
         XCTAssertFalse(vm.isLoggedIn)
         XCTAssertFalse(vm.isProfileLoggedIn)
-        XCTAssertFalse(defaults.bool(forKey: "isProfileLoggedIn"))
-        XCTAssertFalse(defaults.bool(forKey: "isFaceIdEnabled"))
-        XCTAssertEqual(defaults.string(forKey: "password"), "1234", "Comportamiento actual: la contraseña queda guardada")
+        XCTAssertFalse(defaults.bool(forKey: DefaultsKey.isProfileLoggedIn))
+        XCTAssertFalse(defaults.bool(forKey: DefaultsKey.isFaceIdEnabled))
+        XCTAssertNil(credentials.verifier)
+        XCTAssertNil(defaults.object(forKey: DefaultsKey.legacyPassword))
     }
 
     // MARK: - changePassword
 
-    func testChangePasswordWithoutUserDoesNothing() {
-        let vm = LoginViewModel()
+    func testChangePasswordWithoutUserSetsError() async {
+        // Antes no hacía nada (la completion nunca llegaba); ahora falla con error visible.
+        let vm = makeViewModel()
         vm.password = "x"
-        vm.changePassword(newPassword: "nueva")
-        XCTAssertNil(defaults.string(forKey: "password"))
-        XCTAssertFalse(defaults.bool(forKey: "hasPassword"))
+        let changed = await vm.changePassword(currentPassword: "actual", newPassword: "nueva")
+        XCTAssertFalse(changed)
+        XCTAssertNotNil(vm.error)
+        XCTAssertTrue(auth.updatePasswordCalls.isEmpty, "Sin reautenticación no se intenta el cambio")
+        XCTAssertNil(credentials.verifier)
         XCTAssertEqual(vm.password, "x")
-        XCTAssertNil(vm.error)
     }
 
     // MARK: - LoginError

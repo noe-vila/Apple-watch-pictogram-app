@@ -9,10 +9,10 @@ import SwiftUI
 
 struct ProfileView: View {
     @State private var showSettings = false
-    @State private var showLoginView = true
-    @State private var showStatistics = false
-    @StateObject var viewModel: LoginViewModel
-    @StateObject var taskViewModel: TaskViewModel
+    /// Tarea cuyas estadísticas se muestran; un único `.sheet(item:)` para toda la rejilla.
+    @State private var selectedTask: PictoTask?
+    @ObservedObject var viewModel: LoginViewModel
+    @ObservedObject var taskViewModel: TaskViewModel
     @Environment(\.colorScheme) var colorScheme
     
     @State private var isShowingStatisticsIcon = false
@@ -43,10 +43,10 @@ struct ProfileView: View {
                 }
                 
                 ScrollView {
-                    LazyVGrid(columns: gridItems(), spacing: 20) {
-                        ForEach(taskViewModel.getAlphabeticalTaskItems(), id: \.self) { task in
+                    LazyVGrid(columns: gridItems, spacing: 20) {
+                        ForEach(taskViewModel.getAlphabeticalTaskItems()) { task in
                             Button(action: {
-                                showStatistics.toggle()
+                                selectedTask = task
                             }) {
                                 VStack {
                                     ZStack {
@@ -61,14 +61,17 @@ struct ProfileView: View {
                                     }
                                     Text(task.name)
                                         .foregroundColor(colorScheme == .dark ? Color.white : Color.black)
+                                        .multilineTextAlignment(.center)
                                 }
                             }
-                            .sheet(isPresented: $showStatistics) {
-                                StatisticsView()
-                            }
+                            .accessibilityLabel("Estadísticas de \(task.name)")
                         }
                     }
                     .padding(.horizontal, 20)
+                }
+                .sheet(item: $selectedTask) { task in
+                    // Siempre la versión actual de la tarea: las estadísticas cambian al recargar o al consultar la ayuda.
+                    StatisticsView(task: taskViewModel.getTaskItems().first { $0.id == task.id } ?? task)
                 }
                 
             }
@@ -81,6 +84,7 @@ struct ProfileView: View {
                     .rotationEffect(.degrees(showSettings ? 180 : 0))
                     .animation(.easeInOut, value: showSettings)
             }
+            .accessibilityLabel("Ajustes")
             )
             .sheet(isPresented: $showSettings) {
                 SettingsView(showSettings: $showSettings, viewModel: viewModel)
@@ -88,9 +92,7 @@ struct ProfileView: View {
         } else {
             VStack {
                 Spacer()
-                LoginView(viewModel: viewModel, taskViewModel: taskViewModel)
-                    .opacity(showLoginView ? 1 : 0)
-                    .transition(.opacity)
+                LoginView(viewModel: viewModel)
                 Spacer()
             }
             Spacer()
@@ -98,10 +100,5 @@ struct ProfileView: View {
     }
 }
 
-private func gridItems() -> [GridItem] {
-    let spacing: CGFloat = 10
-    let totalSpacing = spacing * 3
-    let screenWidth = UIScreen.main.bounds.width
-    let itemWidth = (screenWidth - totalSpacing) / 4
-    return Array(repeating: GridItem(.fixed(itemWidth)), count: 4)
-}
+/// Columnas adaptativas: caben las que quepan en el ancho disponible (ya descontado el padding).
+private let gridItems = [GridItem(.adaptive(minimum: 80), spacing: 10)]

@@ -2,9 +2,7 @@ import SwiftUI
 import LocalAuthentication
 
 struct LoginView: View {
-    @StateObject var viewModel: LoginViewModel
-    @StateObject var taskViewModel: TaskViewModel
-    @State private var isAuthenticationSuccessful = false
+    @ObservedObject var viewModel: LoginViewModel
     @State private var isProfileLogin = false
     @State private var isRegister = false
     @State private var isFaceId = UserDefaults.standard.bool(forKey: DefaultsKey.isFaceIdEnabled)
@@ -17,7 +15,7 @@ struct LoginView: View {
                 TitleView(isRegister: isRegister)
             }
             loginFields
-            LoginButtonView(taskViewModel: taskViewModel, isRegister: $isRegister, isFaceId: $isFaceId, isAuthenticationSuccessful: isAuthenticationSuccessful, viewModel: viewModel)
+            LoginButtonView(isRegister: $isRegister, isFaceId: $isFaceId, viewModel: viewModel)
             forgotPasswordRow
             Spacer()
             if !isProfileLogin {
@@ -37,6 +35,10 @@ struct LoginView: View {
             showForgotPassword = false
         }) {
             ForgotPasswordView(viewModel: viewModel, showForgotPassword: $showForgotPassword)
+        }
+        // Única alerta ligada a `viewModel.error` en el login (login, registro y perfil).
+        .alert(item: $viewModel.error) { error in
+            Alert(title: Text("Error"), message: Text(error.message), dismissButton: .default(Text("OK")))
         }
     }
 
@@ -142,51 +144,56 @@ struct PasswordView: View {
 
 struct BiometricToggleView: View {
     @Binding var isFaceId: Bool
-    
+    private let authenticator = BiometricAuthenticator()
+
     var body: some View {
-        Toggle(biometricTypeText(), isOn: $isFaceId)
+        let available = authenticator.isBiometryAvailable()
+        Toggle(authenticator.biometryLabel(), isOn: $isFaceId)
             .padding()
             .frame(width: 200)
-    }
-    
-    func biometricTypeText() -> String {
-        return BiometricAuthenticator().biometryLabel()
+            // Sin biometría no puede activarse: ocultaría el campo de contraseña.
+            .disabled(!available)
+            .onAppear {
+                if !available && isFaceId {
+                    isFaceId = false
+                    UserDefaults.standard.set(false, forKey: DefaultsKey.isFaceIdEnabled)
+                }
+            }
     }
 }
 
 struct LoginButtonView: View {
     @Environment(\.colorScheme) var colorScheme: ColorScheme
-    @StateObject var taskViewModel: TaskViewModel
     @Binding var isRegister: Bool
     @Binding var isFaceId: Bool
-    @State var isAuthenticationSuccessful: Bool
     @ObservedObject var viewModel: LoginViewModel
     @State private var pulsed = false
-    
+
     var body: some View {
         Button(action: {
             if isRegister {
                 isRegister.toggle()
-            } else {
+            } else if viewModel.isLoggedIn {
+                // Puerta del perfil: Face ID o contraseña local.
+                UserDefaults.standard.set(isFaceId, forKey: DefaultsKey.isFaceIdEnabled)
                 pulsed = true
                 if isFaceId {
                     authenticateWithFaceID()
                 } else {
-                    if viewModel.isLoggedIn {
-                        viewModel.profileLogin()
-                    } else {
-                        viewModel.firebaseLogin { success in
-                            if success {
-                                taskViewModel.loadTasks()
-                            }
-                        }
+                    Task {
+                        await viewModel.profileLogin()
+                        pulsed = false
                     }
                 }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            } else {
+                // Login de Firebase: nunca usa Face ID. El cambio de `isLoggedIn`
+                // dispara la carga de tareas en ContentView.
+                pulsed = true
+                Task {
+                    _ = await viewModel.firebaseLogin()
                     pulsed = false
                 }
             }
-            UserDefaults.standard.set(isFaceId, forKey: DefaultsKey.isFaceIdEnabled)
         }) {
             if pulsed {
                 ProgressView()
@@ -194,39 +201,32 @@ struct LoginButtonView: View {
             } else {
                 Text(viewModel.isLoggedIn ? "Acceder".uppercased() : "Iniciar sesión".uppercased())
                     .font(.headline)
-                    .foregroundColor(isRegister ? .white : .black)
+                    .foregroundColor(isRegister ? .primary : .black)
                     .frame(maxWidth: .infinity)
                     .background(Color.clear)
             }
         }
-        .alert(item: $viewModel.error) { error in
-            Alert(title: Text("Error"), message: Text(error.message), dismissButton: .default(Text("OK")))
-        }
+        .disabled(pulsed)
         .buttonStyle(LoginButtonStyle())
-        .background(isRegister ? Color.secondary : Color.primary.opacity(colorScheme == .light ? 0.2 : 0.8))
+        // Botón inactivo: texto `.primary` sobre gris suave (antes blanco sobre `.secondary`, sin contraste).
+        .background(isRegister ? Color.secondary.opacity(0.2) : Color.primary.opacity(colorScheme == .light ? 0.2 : 0.8))
         .cornerRadius(5)
         .padding()
     }
     
     private func authenticateWithFaceID() {
-        guard isFaceId else {
-            viewModel.profileLogin()
-            return
-        }
-        
         BiometricAuthenticator().authenticate(reason: "Autenticación requerida") { success in
             if success {
-                isAuthenticationSuccessful = true
                 UserDefaults.standard.set(true, forKey: DefaultsKey.isFaceIdEnabled)
                 viewModel.faceIDProfileLogin()
             } else {
                 fallbackToPassword()
             }
+            pulsed = false
         }
     }
-    
+
     private func fallbackToPassword() {
-        isAuthenticationSuccessful = false
         isFaceId = false
         UserDefaults.standard.set(false, forKey: DefaultsKey.isFaceIdEnabled)
     }
@@ -254,14 +254,16 @@ struct SignUpButtonView: View {
     var body: some View {
         Button(action: {
             if isRegister {
+                // Se queda en modo registro; si sale bien, `isLoggedIn` pasa a true
+                // y ContentView muestra la app.
                 pulsed = true
-                viewModel.firebaseSignup()
-                isRegister.toggle()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                Task {
+                    _ = await viewModel.firebaseSignup()
                     pulsed = false
                 }
+            } else {
+                isRegister = true
             }
-            isRegister.toggle()
         }) {
             if pulsed {
                 ProgressView()
@@ -270,17 +272,15 @@ struct SignUpButtonView: View {
                 Text("Registrarse".uppercased())
                     .font(.headline)
                     .background(Color.clear)
-                    .foregroundColor(isRegister ? .black : .white)
+                    .foregroundColor(isRegister ? .black : .primary)
                     .frame(maxWidth: .infinity)
             }
         }
         .buttonStyle(LoginButtonStyle())
-        .background(isRegister ? Color.primary.opacity(colorScheme == .light ? 0.2 : 0.8) : Color.secondary)
+        .background(isRegister ? Color.primary.opacity(colorScheme == .light ? 0.2 : 0.8) : Color.secondary.opacity(0.2))
         .cornerRadius(5)
         .padding()
-        .alert(item: $viewModel.error) { error in
-            Alert(title: Text("Error"), message: Text(error.message), dismissButton: .default(Text("OK")))
-        }
+        .disabled(pulsed)
     }
 }
 
@@ -302,6 +302,11 @@ struct BiometricAuthenticator {
         } else {
             return "Dispositivo no soportado"
         }
+    }
+
+    func isBiometryAvailable() -> Bool {
+        var error: NSError?
+        return LAContext().canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error)
     }
     
     /// Si la biometría no está disponible, llama a `completion(false)` de forma síncrona.

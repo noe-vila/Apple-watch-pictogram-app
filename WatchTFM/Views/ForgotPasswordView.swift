@@ -9,10 +9,12 @@ import SwiftUI
 import UIKit
 
 struct ForgotPasswordView: View {
-    @StateObject var viewModel: LoginViewModel
+    @ObservedObject var viewModel: LoginViewModel
     @Binding var showForgotPassword: Bool
     @State private var restored = false
-    
+    /// Error propio de la hoja: no usa `viewModel.error`, que es de la alerta de `LoginView`.
+    @State private var resetError: LoginError? = nil
+
     var body: some View {
         VStack {
             Spacer()
@@ -24,10 +26,13 @@ struct ForgotPasswordView: View {
                 }
                 .padding(.horizontal)
             }
-            ForgotButtonView(viewModel: viewModel, restored: $restored, showForgotPassword: $showForgotPassword)
+            ForgotButtonView(viewModel: viewModel, restored: $restored, resetError: $resetError, showForgotPassword: $showForgotPassword)
             Spacer()
         }
         .animation(.default, value: restored)
+        .alert(item: $resetError) { error in
+            Alert(title: Text("Error"), message: Text(error.message), dismissButton: .default(Text("OK")))
+        }
     }
 }
 
@@ -35,9 +40,10 @@ struct ForgotButtonView: View {
     @Environment(\.colorScheme) var colorScheme: ColorScheme
     @ObservedObject var viewModel: LoginViewModel
     @Binding var restored: Bool
+    @Binding var resetError: LoginError?
     @Binding var showForgotPassword: Bool
     @State private var pulsed = false
-    
+
     var body: some View {
         Button(action: {
             hideKeyboard()
@@ -45,9 +51,12 @@ struct ForgotButtonView: View {
                 showForgotPassword = false
             } else {
                 pulsed = true
-                viewModel.firebaseResetPasswordEmail() { error in
-                    if error == nil {
+                Task {
+                    do {
+                        try await viewModel.firebaseResetPasswordEmail()
                         restored = true
+                    } catch {
+                        resetError = LoginError(message: error.localizedDescription)
                     }
                     pulsed = false
                 }
@@ -64,12 +73,10 @@ struct ForgotButtonView: View {
                     .frame(maxWidth: .infinity)
             }
         }
+        .disabled(pulsed)
         .buttonStyle(LoginButtonStyle())
         .background(Color.primary.opacity(colorScheme == .light ? 0.2 : 0.8))
         .cornerRadius(5)
         .padding()
-        .alert(item: $viewModel.error) { error in
-            Alert(title: Text("Error"), message: Text(error.message), dismissButton: .default(Text("OK")))
-        }
     }
 }

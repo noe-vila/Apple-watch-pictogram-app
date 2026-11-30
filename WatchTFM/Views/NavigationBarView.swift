@@ -12,6 +12,16 @@ enum AppTab: String {
     case search = "Search"
     case add = "Add"
     case profile = "Profile"
+
+    /// Etiqueta de VoiceOver del botón de la pestaña.
+    var accessibilityLabel: String {
+        switch self {
+        case .home: return "Inicio"
+        case .search: return "Buscar"
+        case .add: return "Añadir"
+        case .profile: return "Perfil"
+        }
+    }
 }
 
 struct NavigationBarView: View {
@@ -28,7 +38,6 @@ struct NavigationBarView: View {
             TabButton(imageName: "person", selectedImageName: "person.fill", tabName: .profile, selectedTab: $selectedTab)
         }
         .padding()
-        .background(NavigationBarStyle())
         .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -49,20 +58,20 @@ struct TabButton: View {
                 .padding(.vertical, 8)
                 .padding(.horizontal, 16)
         }
+        .accessibilityLabel(tabName.accessibilityLabel)
+        .accessibilityAddTraits(selectedTab == tabName ? .isSelected : [])
     }
 }
 
-struct NavigationBarStyle: View {
-    init() {
+/// Apariencia global de la barra de navegación. Se aplica una vez al arrancar (`WatchTFMApp.init`);
+/// usa colores del sistema para respetar el modo oscuro.
+enum AppAppearance {
+    static func configure() {
         let appearance = UINavigationBarAppearance()
         appearance.configureWithDefaultBackground()
-        appearance.backgroundColor = .white
+        appearance.backgroundColor = .systemBackground
         appearance.shadowColor = .clear
         UINavigationBar.appearance().standardAppearance = appearance
         UINavigationBar.appearance().scrollEdgeAppearance = appearance
-    }
-    
-    var body: some View {
-        EmptyView()
     }
 }

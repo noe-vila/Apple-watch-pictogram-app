@@ -23,6 +23,7 @@ struct TaskItemView: View {
                     .resizable()
                     .scaledToFit()
                     .frame(width: 50, height: 50)
+                    .accessibilityHidden(true)
             }
             Text(task.name)
             Spacer()
@@ -35,6 +36,8 @@ struct TaskItemView: View {
                 .frame(width: 20, height: 20)
         }
         .padding()
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(task.name), de \(formattedTime(task.startDate)) a \(formattedTime(task.endDate))")
     }
     
     private func formattedTime(_ date: Date) -> String {

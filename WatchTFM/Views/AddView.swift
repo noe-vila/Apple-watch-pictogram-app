@@ -18,13 +18,14 @@ struct AddView: View {
     @State private var endTime = Calendar.current.startOfDay(for: .now)
     @State private var isStartTimeModified = false
     @State private var isFormValid = false
-    @State private var showOverlapAlert: Bool = false
-    @State private var overlappedTask: String = ""
+    @State private var showAddErrorAlert: Bool = false
+    @State private var addErrorMessage: String = ""
     @State private var avgColor: UIColor = UIColor.white
     var taskViewModel: TaskViewModel
     @StateObject var searchViewModel = SearchViewModel()
     @Binding var isPresentingAddView: Bool
     @Binding var refreshHome: Bool
+    var initialPictogram: PictogramResult? = nil
     
     
     var body: some View {
@@ -54,15 +55,24 @@ struct AddView: View {
             validateForm()
         })
         .padding()
+        .onAppear {
+            if let initialPictogram, !hasSelectedPictogram {
+                select(initialPictogram)
+            }
+        }
         .sheet(isPresented: $showingImageSearcher) {
             ImageSearcherView(selectedImage: $selectedImage, searchViewModel: searchViewModel) { pictogramResult in
-                selectedImage = Image(uiImage: pictogramResult.image)
-                selectedImageData = pictogramResult.image.pngData() ?? Data()
-                avgColor = pictogramResult.image.dominantColor ?? UIColor.white
+                select(pictogramResult)
                 showingImageSearcher = false
             }
         }
 
+    }
+
+    private func select(_ result: PictogramResult) {
+        selectedImage = Image(uiImage: result.image)
+        selectedImageData = result.image.pngData() ?? Data()
+        avgColor = result.image.dominantColor ?? UIColor.white
     }
 
     /// `true` si el usuario ha elegido un pictograma distinto del icono por defecto.
@@ -80,7 +90,7 @@ struct AddView: View {
                 .submitLabel(.done)
                 .onSubmit {
                     searchViewModel.searchText = taskName
-                    searchViewModel.performSearch()
+                    searchViewModel.search()
                 }
             Divider()
         }
@@ -92,7 +102,7 @@ struct AddView: View {
             Button(action: {
                 if !taskName.isEmpty {
                     searchViewModel.searchText = taskName
-                    searchViewModel.performSearch()
+                    searchViewModel.search()
                 }
                 showingImageSearcher = true
                 self.hideKeyboard()
@@ -151,9 +161,9 @@ struct AddView: View {
                 .cornerRadius(5)
         }
         .disabled(!isFormValid)
-        .alert(isPresented: $showOverlapAlert) {
+        .alert(isPresented: $showAddErrorAlert) {
             Alert(title: Text("Error añadiendo tarea"),
-                  message: Text("La tarea que intentas añadir se superpone en el tiempo con \(overlappedTask), por favor, modifica el tiempo para que no se superpongan y vuelve a guardar"),
+                  message: Text(addErrorMessage),
                   dismissButton: .default(Text("OK"))
             )
         }
@@ -176,10 +186,14 @@ struct AddView: View {
                         endDate: endTimeWithHMS,
                         avgColorData: avgColor.encodeToData())
 
-        if let overlapped = taskViewModel.addTask(task) {
-            showOverlapAlert = true
-            overlappedTask = overlapped
-        } else {
+        switch taskViewModel.addTask(task) {
+        case .overlaps(let overlapped):
+            addErrorMessage = "La tarea que intentas añadir se superpone en el tiempo con \(overlapped), por favor, modifica el tiempo para que no se superpongan y vuelve a guardar"
+            showAddErrorAlert = true
+        case .invalidTimeRange:
+            addErrorMessage = "La hora de fin debe ser posterior a la de inicio"
+            showAddErrorAlert = true
+        case .added:
             refreshHome.toggle()
             isPresentingAddView = false
         }
@@ -188,7 +202,7 @@ struct AddView: View {
 
 struct ImageSearcherView: View {
     @Binding var selectedImage: Image?
-    @StateObject var searchViewModel: SearchViewModel
+    @ObservedObject var searchViewModel: SearchViewModel
     var onImageSelected: (PictogramResult) -> Void
     
     var body: some View {
@@ -230,13 +244,15 @@ extension UIImage {
             let bytesPerRow = bytesPerPixel * width
             let bitsPerComponent = 8
             let bitmapInfo: UInt32 = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
-            let bitmapContext = CGContext(data: nil,
-                                          width: width,
-                                          height: height,
-                                          bitsPerComponent: bitsPerComponent,
-                                          bytesPerRow: bytesPerRow,
-                                          space: CGColorSpaceCreateDeviceRGB(),
-                                          bitmapInfo: bitmapInfo)!
+            guard let bitmapContext = CGContext(data: nil,
+                                                width: width,
+                                                height: height,
+                                                bitsPerComponent: bitsPerComponent,
+                                                bytesPerRow: bytesPerRow,
+                                                space: CGColorSpaceCreateDeviceRGB(),
+                                                bitmapInfo: bitmapInfo) else {
+                return nil
+            }
             
             // Draw the image in the bitmap context
             let imageRect = CGRect(x: 0, y: 0, width: width, height: height)
@@ -266,6 +282,11 @@ extension UIImage {
                     totalBlue += Int(data[offset + 2])
                     count += 1
                 }
+            }
+            
+            // Imagen totalmente transparente: no hay color dominante (evita dividir entre 0 → NaN).
+            guard count > 0 else {
+                return nil
             }
             
             // Calculate average color components

@@ -8,42 +8,49 @@
 import SwiftUI
 
 struct LoginView: View {
-    @StateObject var viewModel: LoginViewModel
-    @Binding var refreshHome: Bool
-    
+    @ObservedObject var viewModel: LoginViewModel
+    @State private var isLoggingIn = false
+
+    private var hasCredentials: Bool {
+        !viewModel.email.isEmpty && !viewModel.password.isEmpty
+    }
+
     var body: some View {
         VStack (spacing: 10) {
             Spacer()
             TextField("Email".uppercased(), text: $viewModel.email)
                 .foregroundColor(.white)
-            
+
             SecureField("Password".uppercased(), text: $viewModel.password)
                 .foregroundColor(.white)
-            
-            if (!viewModel.email.isEmpty && !viewModel.password.isEmpty) {
+
+            if isLoggingIn {
+                ProgressView()
+            } else if hasCredentials {
                 Button(action: {
-                    viewModel.firebaseLogin { success in
-                        if success {
-                            refreshHome.toggle()
-                        }
+                    // ContentView carga las tareas cuando `isLoggedIn` pasa a true.
+                    isLoggingIn = true
+                    Task {
+                        _ = await viewModel.firebaseLogin()
+                        isLoggingIn = false
                     }
-                    
                 }) {
                     Text("Login".uppercased())
                         .foregroundColor(Color.black)
                 }
                 .background(Color.primary)
                 .cornerRadius(10)
-                .disabled(viewModel.email.isEmpty || viewModel.password.isEmpty)
-                .alert(item: $viewModel.error) { error in
-                    Alert(title: Text("Error"), message: Text(error.message), dismissButton: .default(Text("OK")))
-                }
+                .disabled(isLoggingIn || !hasCredentials)
             }
             Spacer()
         }
-        .animation(.default, value: !viewModel.email.isEmpty && !viewModel.password.isEmpty)
+        .animation(.default, value: hasCredentials)
+        .animation(.default, value: isLoggingIn)
         .padding(.horizontal)
         .edgesIgnoringSafeArea(.all)
         .navigationBarHidden(true)
+        .alert(item: $viewModel.error) { error in
+            Alert(title: Text("Error"), message: Text(error.message), dismissButton: .default(Text("OK")))
+        }
     }
 }

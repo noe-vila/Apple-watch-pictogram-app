@@ -2,8 +2,7 @@ import XCTest
 import UIKit
 @testable import WatchTFM
 
-/// `SearchViewModel.performSearch` usa `URLSession.shared` directamente contra ARASAAC,
-/// así que sin inyección de dependencias solo se puede testear el estado inicial y el modelo.
+@MainActor
 final class SearchViewModelTests: XCTestCase {
 
     func testInitialState() {
@@ -11,15 +10,22 @@ final class SearchViewModelTests: XCTestCase {
         XCTAssertEqual(vm.searchText, "")
         XCTAssertTrue(vm.searchResults.isEmpty)
         XCTAssertFalse(vm.isSearching)
+        XCTAssertNil(vm.errorMessage)
+        XCTAssertFalse(vm.hasSearched)
+        XCTAssertNil(vm.currentSearch)
     }
 
-    func testPictogramResultHashableUsesAllFields() {
+    func testPictogramResultIdentifiableAndHashableUsesAllFields() {
         let image = UIImage(systemName: "star")!
         let a = PictogramResult(id: 1, image: image, imageURL: "u")
-        let b = PictogramResult(id: 1, image: image, imageURL: "u")
+        let b = PictogramResult(id: 1, image: image, imageURL: "u", label: nil)
         let c = PictogramResult(id: 2, image: image, imageURL: "u")
+        let d = PictogramResult(id: 1, image: image, imageURL: "u", label: "estrella")
+        XCTAssertEqual(a.id, 1)
+        XCTAssertNil(a.label)
         XCTAssertEqual(a, b)
         XCTAssertNotEqual(a, c)
-        XCTAssertEqual(Set([a, b, c]).count, 2)
+        XCTAssertNotEqual(a, d)
+        XCTAssertEqual(Set([a, b, c, d]).count, 3)
     }
 }

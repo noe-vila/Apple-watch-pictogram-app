@@ -8,7 +8,24 @@
 import Foundation
 import SwiftUI
 
-struct PictoTask: Equatable, Codable, Hashable {
+/// Estadísticas de una tarea, derivadas de los nodos `success`, `failed` y `help` de Firebase.
+struct TaskStats: Codable, Hashable {
+    var successCount = 0
+    var failedCount = 0
+    var helpCount = 0
+    /// Progreso (0...1) en el momento de terminar la tarea, de `success` y `failed`.
+    var progressSamples: [Double] = []
+
+    var averageProgress: Double? {
+        progressSamples.isEmpty ? nil : progressSamples.reduce(0, +) / Double(progressSamples.count)
+    }
+
+    var finishedCount: Int { successCount + failedCount }
+}
+
+/// `Equatable`/`Hashable` son sintetizados (igualdad de valor, incluye `taskTodayDone`).
+/// Para localizar una tarea en una lista usa siempre su `id`, nunca `==`.
+struct PictoTask: Identifiable, Equatable, Codable, Hashable {
     let id: String
     let imageData: String
     let name: String
@@ -16,8 +33,9 @@ struct PictoTask: Equatable, Codable, Hashable {
     let endDate: Date
     let avgColorData: String
     var taskTodayDone: Bool
+    var stats: TaskStats
     
-    init(id: String = UUID().uuidString, imageData: Data = Data(), name: String = "", startDate: Date = Date(), endDate: Date = Date(), avgColorData: Data = Data(), taskTodayDone: Bool = false) {
+    init(id: String = UUID().uuidString, imageData: Data = Data(), name: String = "", startDate: Date = Date(), endDate: Date = Date(), avgColorData: Data = Data(), taskTodayDone: Bool = false, stats: TaskStats = TaskStats()) {
         self.id = id
         self.imageData = imageData.base64EncodedString()
         self.name = name
@@ -25,29 +43,20 @@ struct PictoTask: Equatable, Codable, Hashable {
         self.endDate = endDate
         self.avgColorData = avgColorData.base64EncodedString()
         self.taskTodayDone = taskTodayDone
+        self.stats = stats
     }
     
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.id = try container.decode(String.self, forKey: .id)
-        let imageDataString = try container.decode(String.self, forKey: .imageData)
-        self.imageData = imageDataString
+        self.imageData = try container.decode(String.self, forKey: .imageData)
         self.name = try container.decode(String.self, forKey: .name)
         self.startDate = try container.decode(Date.self, forKey: .startDate)
         self.endDate = try container.decode(Date.self, forKey: .endDate)
-        let avgColorDataString = try container.decode(String.self, forKey: .avgColor)
-        self.avgColorData = avgColorDataString
-        self.taskTodayDone = false
-    }
-    
-    func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(id, forKey: .id)
-        try container.encode(imageData, forKey: .imageData)
-        try container.encode(name, forKey: .name)
-        try container.encode(startDate, forKey: .startDate)
-        try container.encode(endDate, forKey: .endDate)
-        try container.encode(avgColorData, forKey: .avgColor)
+        self.avgColorData = try container.decode(String.self, forKey: .avgColorData)
+        // Datos codificados antes de persistir `taskTodayDone` no lo incluyen.
+        self.taskTodayDone = try container.decodeIfPresent(Bool.self, forKey: .taskTodayDone) ?? false
+        self.stats = try container.decodeIfPresent(TaskStats.self, forKey: .stats) ?? TaskStats()
     }
     
     private enum CodingKeys: String, CodingKey {
@@ -56,7 +65,9 @@ struct PictoTask: Equatable, Codable, Hashable {
         case name
         case startDate
         case endDate
-        case avgColor
+        case avgColorData
+        case taskTodayDone
+        case stats
     }
 }
 

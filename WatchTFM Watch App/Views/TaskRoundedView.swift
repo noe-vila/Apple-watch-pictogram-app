@@ -9,16 +9,23 @@ import SwiftUI
 
 
 struct TaskRoundedView: View {
-    var task: PictoTask
+    let task: PictoTask
     
-    @State var backDegree = 0.0
-    @State var frontDegree = -90.0
-    @State var isFlipped = false
+    @State private var backDegree = 0.0
+    @State private var frontDegree = -90.0
+    @State private var isFlipped = false
+    @State private var isAnimating = false
     
     let durationAndDelay : CGFloat = 0.3
     
     //MARK: Flip Card Function
     func flipCard () {
+        // Un toque durante la animación (0,6 s) desincronizaría las dos caras.
+        guard !isAnimating else { return }
+        isAnimating = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2 * durationAndDelay) {
+            isAnimating = false
+        }
         isFlipped = !isFlipped
         if isFlipped {
             withAnimation(.linear(duration: durationAndDelay)) {
@@ -38,22 +45,37 @@ struct TaskRoundedView: View {
     }
     //MARK: View Body
     var body: some View {
-        ZStack {
-            frontCoinView(task: task, degree: $backDegree, progress: 0)
-            backCoinView(task: task, degree: $frontDegree, progress: 0)
+        // El progreso se deriva en cada tick: avanza con el tiempo y refleja "hecha" al instante.
+        TimelineView(.everyMinute) { _ in
+            let progress = task.taskTodayDone ? 1 : calculateTimePercentage(initial: task.startDate, end: task.endDate)
+            ZStack {
+                FrontCoinView(task: task, degree: backDegree, progress: progress)
+                BackCoinView(task: task, degree: frontDegree, progress: progress)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+            .onTapGesture {
+                flipCard ()
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(task.name), de \(formattedTime(task.startDate)) a \(formattedTime(task.endDate))")
+            .accessibilityValue(task.taskTodayDone ? "Hecha" : "\(Int(progress * 100)) por ciento")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityHint("Toca para girar")
+            .accessibilityAction {
+                flipCard()
+            }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-        .onTapGesture {
-            flipCard ()
-        }
+    }
+    
+    private func formattedTime(_ date: Date) -> String {
+        return DateFormatter.hourMinute.string(from: date)
     }
 }
 
-struct frontCoinView: View {
-    var task: PictoTask
-    @Binding var degree : Double
-    @State var progress: Double
-    
+struct FrontCoinView: View {
+    let task: PictoTask
+    let degree: Double
+    let progress: Double
     
     var body: some View {
         ZStack {
@@ -64,25 +86,25 @@ struct frontCoinView: View {
                 .clipShape(Circle())
             ProgressRing(color: Color(task.uiAvgColor), progress: progress)
         }
-        .onAppear() {
-            progress = task.taskTodayDone ? 1 : calculateTimePercentage(initial: task.startDate, end: task.endDate)
-        }
         .scaledToFill()
         .padding()
         .rotation3DEffect(Angle(degrees: degree), axis: (x: 0, y: 1, z: 0))
     }
 }
 
-struct backCoinView: View {
-    var task: PictoTask
-    @Binding var degree : Double
-    @State var progress: Double
+struct BackCoinView: View {
+    let task: PictoTask
+    let degree: Double
+    let progress: Double
     
     var body: some View {
         ZStack {
             VStack {
                 Text(task.name.uppercased())
-                    .frame(width: 100, height: 80)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.6)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 100)
                 Image(systemName: "clock")
                     .frame(width: 20, height: 20)
                 Text("\(formattedTime(task.startDate))")
@@ -91,9 +113,6 @@ struct backCoinView: View {
             .padding()
             .scaledToFit()
             ProgressRing(color: Color(task.uiAvgColor), progress: progress)
-        }
-        .onAppear() {
-            progress = task.taskTodayDone ? 1 : calculateTimePercentage(initial: task.startDate, end: task.endDate)
         }
         .scaledToFill()
         .padding()
